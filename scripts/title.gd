@@ -1,0 +1,131 @@
+extends Control
+## TELA INICIAL: título, Zeus e os Orixás, menu Novo jogo / Continuar / Sair.
+## Novo jogo → abertura (diálogo) → mapa. Continuar → mapa com o progresso salvo.
+## Testes: `-- --level --phase=2` vai direto para uma fase; `-- --autoplay` joga o fluxo inteiro sozinho.
+
+const Art = preload("res://scripts/art.gd")
+const Data = preload("res://scripts/data.gd")
+const Ui = preload("res://scripts/ui.gd")
+
+var state
+var t := 0.0
+var bg: TextureRect
+var title: Label
+var options: Array = []      # [{"id", "label"}]
+var labels: Array = []
+var idx := 0
+var busy := false
+
+
+func _ready() -> void:
+	state = get_node("/root/RunState")
+	var args := OS.get_cmdline_user_args()
+	if "--level" in args:
+		for a in args:
+			if a.begins_with("--phase="):
+				state.phase = clampi(int(a.substr(8)), 0, 4)
+		get_tree().change_scene_to_file.call_deferred("res://main.tscn")
+		return
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_build()
+
+
+func _build() -> void:
+	var back := ColorRect.new()
+	back.color = Color("#070914")
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(back)
+	# Arte da tela inicial gerada com o ChatGPT (art_src/title): Zeus e os quatro Orixás diante do portal.
+	bg = Ui.pixel_rect(Art.tex("title_art"))
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
+	bg.size = Vector2(1280, 720) * 1.06
+	add_child(bg)
+	add_child(Ui.embers(Color("#ffd36b"), 50))
+	# Sombra à esquerda para o título e o menu ficarem legíveis sobre a arte.
+	var side := TextureRect.new()
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	grad.colors = PackedColorArray([Color(0.02, 0.02, 0.07, 0.92), Color(0.02, 0.02, 0.07, 0.6), Color(0.02, 0.02, 0.07, 0.0)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(1, 0)
+	side.texture = gt
+	side.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	side.stretch_mode = TextureRect.STRETCH_SCALE
+	Ui.place(side, 0.0, 0.0, 0, 0, 760, 720)
+	add_child(side)
+	add_child(Ui.vignette(0.75))
+
+	title = Ui.label(64, Ui.GOLD, 16)
+	title.text = "LABYRINTH\nOF THE GODS"
+	Ui.place(title, 0.0, 0.0, 70, 70, 700, 250)
+	add_child(title)
+	var sub := Ui.label(24, Ui.TURQUOISE, 8)
+	sub.text = "Capítulo 1 · O Encontro dos Panteões"
+	Ui.place(sub, 0.0, 0.0, 74, 258, 700, 292)
+	add_child(sub)
+
+	options = []
+	if state.has_save():
+		options.append({"id": "continue", "label": "Continuar"})
+	options.append({"id": "new", "label": "Novo jogo"})
+	options.append({"id": "quit", "label": "Sair"})
+	var menu := VBoxContainer.new()
+	menu.add_theme_constant_override("separation", 10)
+	Ui.place(menu, 0.0, 0.0, 90, 360, 520, 560)
+	add_child(menu)
+	for o in options:
+		var l := Ui.label(32, Ui.CREAM, 8)
+		l.text = o["label"]
+		menu.add_child(l)
+		labels.append(l)
+	var help := Ui.label(15, Color(1, 0.95, 0.85, 0.7), 4)
+	help.text = "↑/↓ escolher · Enter confirmar   |   Jogo: A/D mover · Espaço pular · J atacar · L dash · K raio · Q especial · E falar"
+	Ui.place(help, 0.0, 1.0, 40, -40, 1240, -14)
+	add_child(help)
+	_update_menu()
+	if "--autoplay" in OS.get_cmdline_user_args():
+		get_tree().create_timer(1.0).timeout.connect(func(): _choose("new"))
+
+
+func _update_menu() -> void:
+	for i in labels.size():
+		var l: Label = labels[i]
+		var on := i == idx
+		l.text = ("›  " if on else "    ") + String(options[i]["label"])
+		l.add_theme_color_override("font_color", Ui.GOLD if on else Color(Ui.CREAM, 0.75))
+
+
+func _process(delta: float) -> void:
+	t += delta
+	bg.position = Vector2(-38.0 + sin(t * 0.1) * 30.0, -22.0 + cos(t * 0.08) * 14.0)
+	title.modulate = Color(1, 1, 1) * (1.0 + 0.08 * sin(t * 2.0))
+	if busy:
+		return
+	if Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("move_right"):
+		idx = (idx + 1) % options.size()
+		_update_menu()
+	elif Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_left"):
+		idx = (idx + options.size() - 1) % options.size()
+		_update_menu()
+	elif Input.is_action_just_pressed("confirm"):
+		_choose(options[idx]["id"])
+
+
+func _choose(id: String) -> void:
+	if busy:
+		return
+	match id:
+		"quit":
+			get_tree().quit()
+		"continue":
+			busy = true
+			state.load_game()
+			Ui.fade_to(self, "res://map.tscn")
+		"new":
+			busy = true
+			state.new_game()
+			state.seen_intro = true
+			state.pending_dialogue = {"lines": Data.INTRO, "next": "res://map.tscn"}
+			Ui.fade_to(self, "res://dialogue.tscn")

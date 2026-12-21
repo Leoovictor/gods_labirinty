@@ -1,0 +1,18 @@
+# Godot: cache do editor e importações (recriado ao abrir o projeto)
+.godot/
+*.translation
+
+# Logs da geração de imagens (Codex / ChatGPT)
+*.log
+
+# Cópias brutas com data/hora que a ferramenta de imagem guarda a cada geração
+art_src/**/*_20[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].png
+art_src/**/*_20[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].png.import
+
+# Vídeos de teste
+*.avi
+*.mp4
+
+# Sistema
+.DS_Store
+__pycache__/

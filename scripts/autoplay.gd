@@ -1,0 +1,146 @@
+extends Node
+## PILOTO AUTOMÁTICO para testes (e modo demonstração).
+## Rode com:  godot --path . -- --autoplay   (extras: --boss começa perto do chefe, --god deixa Zeus invencível)
+## Ele aperta os mesmos botões que o jogador: anda para a direita, pula buracos e paredes, ataca e dá dash.
+
+var game
+var t := 0.0
+var attack_t := 0.0
+var jump_hold := 0.0
+var last_x := 0.0
+var stuck_t := 0.0
+var long_stuck := 0.0
+var back_t := 0.0
+
+
+func _physics_process(delta: float) -> void:
+	_think(delta)
+	# Solta o pulo só depois de decidir (soltar e apertar no mesmo quadro cortaria o pulo).
+	if jump_hold <= 0.0:
+		Input.action_release("jump")
+
+
+func _think(delta: float) -> void:
+	if "--debug" in OS.get_cmdline_user_args() and Engine.get_physics_frames() == 2:
+		for row in game.grid:
+			print("G ", row)
+	if game == null or game.player == null or game.player.dead:
+		return
+	t += delta
+	if "--debug" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 60 == 0:
+		print("frame=%d ts=%.2f depth=%d pos=%s hp=%d enemies=%d dead=%s go=%s charge=%.2f stag=%.2f atk=%d sp=%.0f proc=%s" % [Engine.get_physics_frames(), Engine.time_scale, game.hitstop_depth, game.player.global_position, game.player.hp, game.enemies.size(), game.player.dead, game.game_over, game.player.charge_t, game.player.stagger_t, game.player.attack_step, game.player.special, game.player.is_physics_processing()])
+	attack_t -= delta
+	jump_hold -= delta
+	var pl = game.player
+	if "--pit" in OS.get_cmdline_user_args() and fmod(t, 5.0) < delta and t > 1.0:
+		pl.global_position.y = -3.5     # teste: força uma queda no abismo a cada 5 s
+		print("TESTE queda t=%.1f hp=%d" % [t, pl.hp])
+	if "--die" in OS.get_cmdline_user_args() and t > 4.0 and t - delta <= 4.0:
+		pl.iframes = 0.0
+		pl.take_damage(999, pl.global_position.x + 1.0)   # teste da explosão em pixels
+		return
+	if "--god" in OS.get_cmdline_user_args():
+		pl.hp = pl.max_hp
+	var p: Vector3 = pl.global_position
+	for a in ["move_left", "move_right", "attack", "dash", "bolt", "skip", "special", "interact", "parry", "move_down"]:
+		Input.action_release(a)
+	# Apara tiros que estão chegando (testa o parry e o reflexo).
+	for sh in game.enemy_shots:
+		if sh.get("reflected", false):
+			continue
+		var sn: Node3D = sh["node"]
+		var sv: Vector3 = sh["vel"]
+		var rel: Vector3 = sn.position - (p + Vector3(0, 0.7, 0))
+		if rel.length() < 1.3 and rel.dot(sv) < 0.0 and pl.parry_cd <= 0.0:
+			Input.action_press("parry")
+			if "--debug" in OS.get_cmdline_user_args():
+				print("BOT parry")
+			break
+	if "--crouch" in OS.get_cmdline_user_args() and fmod(t, 3.0) < 1.0:
+		Input.action_press("move_down")   # teste: abaixa 1 s a cada 3
+		if fmod(t, 3.0) < 0.5 and Engine.get_physics_frames() % 10 == 0:
+			Input.action_press("attack")
+		return
+	if game.rescued:
+		# Deus libertado: vai até ele e conversa.
+		if game.can_interact():
+			if Engine.get_physics_frames() % 20 == 0:
+				Input.action_press("interact")
+		elif game.god_pivot != null:
+			Input.action_press("move_right" if game.god_pivot.global_position.x > p.x else "move_left")
+		return
+
+	stuck_t = stuck_t + delta if absf(p.x - last_x) < 0.02 else 0.0
+	long_stuck = long_stuck + delta if absf(p.x - last_x) < 0.05 else maxf(0.0, long_stuck - delta * 0.2)
+	last_x = p.x
+	# Preso há muito tempo: volta um pouco para a esquerda e tenta de novo.
+	if long_stuck > 3.0:
+		long_stuck = 0.0
+		back_t = 0.9
+	if back_t > 0.0:
+		back_t -= delta
+		Input.action_press("move_left")
+		if back_t < 0.3 and pl.is_on_floor():
+			Input.action_press("jump")
+			jump_hold = 0.4
+		return
+	if stuck_t > 1.2 and pl.is_on_floor() and jump_hold <= 0.0:
+		Input.action_press("move_right")
+		Input.action_press("jump")
+		jump_hold = 0.4
+		stuck_t = 0.0
+		return
+	# no ar sobre um buraco largo: dash para alcançar o outro lado
+	if not pl.is_on_floor() and pl.velocity.y < 2.0 and not game._solid_at(p + Vector3(0, -1.5, 0)) and not game._solid_at(p + Vector3(0, -3.5, 0)):
+		Input.action_press("dash")
+	var target_dir := 1.0
+	var nearest = null
+	var best := 999.0
+	for e in game.enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var c: Vector2 = e.center()
+		# vilão voando sobre um buraco: inalcançável a pé, ignora e segue (pular o buraco resolve)
+		if e.kind != "portal" and not game._solid_at(Vector3(c.x, p.y - 0.5, 0.0)) and not game._solid_at(Vector3(c.x, p.y - 1.5, 0.0)):
+			continue
+		var d := absf(c.x - p.x)
+		if d < best and absf(c.y - p.y - 0.6) < 2.5:
+			best = d
+			nearest = e
+	if "--debug" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 120 == 0 and nearest != null:
+		print("  nearest=%s pos=%s hp=%d state=%s best=%.2f facing=%d atk=%d" % [nearest.kind, nearest.global_position, nearest.hp, nearest.state, best, pl.facing, pl.attack_step])
+	var b = game.boss
+	if game.plea_played and b != null and is_instance_valid(b) and not b.dead and (nearest == null or best > 2.2):
+		nearest = b
+		best = absf(b.center().x - p.x)
+		if best >= 2.2:
+			Input.action_press("move_right" if b.center().x > p.x else "move_left")
+	if nearest != null and best < 2.2:
+		var c2: Vector2 = nearest.center()
+		target_dir = signf(c2.x - p.x)
+		if best > 1.1:
+			Input.action_press("move_right" if target_dir > 0.0 else "move_left")
+		if c2.y - (p.y + 0.75) > 0.8 and pl.is_on_floor() and jump_hold <= 0.0:
+			Input.action_press("jump")
+			jump_hold = 0.4
+		if attack_t <= 0.0 and best <= 1.1 or attack_t <= 0.0 and c2.y - p.y > 0.8:
+			# vira para o inimigo e ataca
+			if (target_dir > 0.0) != (pl.facing > 0):
+				Input.action_press("move_right" if target_dir > 0.0 else "move_left")
+			Input.action_press("attack")
+			attack_t = 0.12
+		if pl.special >= pl.SPECIAL_MAX:
+			Input.action_press("special")
+		if nearest.state == "windup" and best < 1.6:
+			Input.action_press("dash")
+	else:
+		Input.action_press("move_right")
+		var ahead := p + Vector3(1.2, 0.5, 0.0)
+		var floor_ahead: bool = game._solid_at(p + Vector3(1.6, -0.5, 0.0)) or game._solid_at(p + Vector3(2.6, -0.5, 0.0))
+		if (game._solid_at(ahead) or not floor_ahead or stuck_t > 0.6) and jump_hold <= 0.0 and pl.is_on_floor():
+			Input.action_press("jump")
+			jump_hold = 0.4
+		if nearest != null and best > 3.0 and best < 8.0:
+			Input.action_press("bolt")
+	if int(t * 2.0) % 6 == 0:
+		Input.action_press("skip")

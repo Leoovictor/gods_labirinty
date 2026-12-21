@@ -1,0 +1,1572 @@
+extends Node3D
+## LABYRINTH OF THE GODS (HD-2D) — uma FASE do Capítulo 1 (a terra dos Orixás).
+## Monta tudo por código: ambiente HD-2D (luz, bloom, névoa, profundidade de campo),
+## labirinto sorteado, herói, inimigos, câmera, golpes, especiais, hit-stop e a prisão do deus da fase.
+## Fluxo: tela inicial → mapa → ESTA FASE → deus libertado → diálogo → mapa.
+
+const PixelArt = preload("res://scripts/pixel_art.gd")
+const Fx = preload("res://scripts/fx.gd")
+const Art = preload("res://scripts/art.gd")
+const PlayerScript = preload("res://scripts/player.gd")
+const EnemyScript = preload("res://scripts/enemy.gd")
+const Rooms = preload("res://scripts/rooms.gd")
+const HudScript = preload("res://scripts/hud.gd")
+const Data = preload("res://scripts/data.gd")
+const Ui = preload("res://scripts/ui.gd")
+
+const H := 11
+
+var state
+var rng := RandomNumberGenerator.new()
+var grid: Array = []
+var W := 0
+var final_col := 0
+var level_root: Node3D
+var player
+var camera: Camera3D
+var hud
+var enemies: Array = []
+var projectiles: Array = []
+var enemy_shots: Array = []
+var pickups: Array = []
+var portal_hint_shown := false
+var god_sprite: Sprite3D
+var god_frames: Array = []
+var phase_info: Dictionary
+var god_id := "xango"
+var leaving := false
+var tutorial := false          # Fase 0: treino com o Oráculo
+var signs: Array = []          # [{"pos", "id", "done"}]
+var exit_pos := Vector3.INF
+var torches: Array = []
+var boss
+var boss_visible := false
+var cage_bars: Array = []
+var cage_light: OmniLight3D
+var god_pivot: Node3D
+var plea_played := false
+var rescued := false
+var game_over := false
+var shake := 0.0
+var cam_focus := Vector3.ZERO
+var time := 0.0
+var hitstop_depth := 0
+# Pontos
+var score := 0
+var combo := 0                # acertos seguidos sem levar dano
+var combo_t := 0.0            # o combo cai se ficar 3 s sem acertar
+var best_combo := 0
+var phase_time := 0.0
+var parries := 0
+var waves: Array = []         # ondas de trovão (Oxê de Xangô)
+var altars: Array = []        # relíquias no cenário
+var breakables: Array = []    # vasos, ânforas e caixas que quebram com golpes
+var drops: Array = []         # gotas de cura e moedas soltas por vasos e vilões
+
+var mat_stone: StandardMaterial3D
+var mat_cap: StandardMaterial3D
+var mat_wall: StandardMaterial3D
+var mat_marble: StandardMaterial3D
+var mat_bronze: StandardMaterial3D
+
+
+func _ready() -> void:
+	Engine.time_scale = 1.0
+	state = get_node("/root/RunState")
+	state.run_count += 1
+	rng.randomize()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--seed="):
+			rng.seed = int(arg.substr(7))
+		if arg.begins_with("--hero="):
+			state.hero = arg.substr(7)
+	tutorial = state.phase == 0
+	phase_info = Data.TUTORIAL_PHASE if tutorial else Data.PHASES[state.phase - 1]
+	god_id = phase_info["god"]
+	if "--debug" in OS.get_cmdline_user_args():
+		print("seed=%d" % rng.seed)
+	level_root = Node3D.new()
+	add_child(level_root)
+	_make_materials()
+	_setup_environment()
+	_build_level()
+	if not tutorial:
+		_place_altars()
+		_place_breakables()
+	if boss != null:
+		boss.max_hp = int(boss.max_hp * float(phase_info["boss_hp"]))
+		boss.hp = boss.max_hp
+	hud = HudScript.new()
+	add_child(hud)
+	hud.setup(self)
+	var args := OS.get_cmdline_user_args()
+	if "--boss" in args:
+		player.global_position = Vector3(final_col + 1.5, 2.2, 0.0)
+	if "--autoplay" in args:
+		var bot = preload("res://scripts/autoplay.gd").new()
+		bot.game = self
+		bot.process_physics_priority = -100   # aperta os botões antes de Zeus ler os controles
+		add_child(bot)
+	cam_focus = player.global_position + Vector3(0, 2.1, 0)
+	camera.position = cam_focus + Vector3(0, 1.8, 14.0)
+	if tutorial:
+		hud.banner("FASE 0 · TREINO", "O Oráculo vai ensinar os comandos")
+	else:
+		hud.banner("FASE %d · %s" % [state.phase, String(phase_info["name"]).to_upper()],
+			"Liberte %s · Tentativa %d" % [Data.NAMES[god_id], state.run_count])
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+
+# ================================================================ Materiais e ambiente
+
+func _make_materials() -> void:
+	mat_stone = _art_stone_mat(Color(1, 1, 1))
+	mat_cap = _stone_mat(Color("#cdb88f"), Color("#5e4d39"), 8, 8, 2)
+	mat_wall = _art_stone_mat(Color(0.55, 0.55, 0.7))
+	mat_marble = _stone_mat(Color("#e7d4ac"), Color("#8f7a58"), 16, 4, 4)
+	mat_bronze = StandardMaterial3D.new()
+	mat_bronze.albedo_color = Color("#a46a36")
+	mat_bronze.metallic = 0.7
+	mat_bronze.roughness = 0.35
+
+
+## Pedra desenhada para o jogo (ground_fill, 64×64) + relevo calculado a partir dela.
+func _art_stone_mat(tint: Color) -> StandardMaterial3D:
+	var tex: Texture2D = Art.tex("ground_fill")
+	var img := tex.get_image()
+	img.decompress()
+	var hgt := img.duplicate()
+	hgt.convert(Image.FORMAT_RGBA8)
+	hgt.bump_map_to_normal_map(3.0)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = ImageTexture.create_from_image(hgt)
+	m.normal_scale = 0.8
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * (18.0 / 64.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.roughness = 0.85
+	return m
+
+
+func _stone_mat(base: Color, mortar: Color, bw: int, bh: int, seed_v: int) -> StandardMaterial3D:
+	var tex: Array = PixelArt.stone(base, mortar, bw, bh, seed_v)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex[0]
+	m.normal_enabled = true
+	m.normal_texture = tex[1]
+	m.normal_scale = 0.9
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	m.roughness = 0.85
+	return m
+
+
+func _setup_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#070914")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#56679a")
+	env.ambient_light_energy = 0.45
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_strength = 1.1
+	env.glow_bloom = 0.06
+	env.glow_hdr_threshold = 0.95
+	env.ssao_enabled = true
+	env.ssao_intensity = 1.6
+	env.fog_enabled = true
+	env.fog_light_color = Color("#241c3c")
+	env.fog_density = 0.012
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.018
+	env.volumetric_fog_albedo = Color("#b9a8d8")
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.15
+	env.adjustment_contrast = 1.06
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var moon := DirectionalLight3D.new()
+	moon.light_color = Color("#8fa6ff")
+	moon.light_energy = 0.3
+	moon.shadow_enabled = true
+	moon.rotation_degrees = Vector3(-50, -35, 0)
+	add_child(moon)
+
+	# Câmera com profundidade de campo: frente e fundo desfocados = "diorama" HD-2D.
+	camera = Camera3D.new()
+	camera.fov = 36.0
+	camera.near = 0.1
+	camera.far = 200.0
+	var attrs := CameraAttributesPractical.new()
+	attrs.dof_blur_far_enabled = true
+	attrs.dof_blur_far_distance = 16.5
+	attrs.dof_blur_far_transition = 5.0
+	attrs.dof_blur_near_enabled = true
+	attrs.dof_blur_near_distance = 10.5
+	attrs.dof_blur_near_transition = 2.5
+	attrs.dof_blur_amount = 0.09
+	camera.attributes = attrs
+	add_child(camera)
+	camera.current = true
+
+
+# ================================================================ Labirinto
+
+func _cell(c: int, r: int) -> String:
+	if r < 0 or r >= H or c < 0 or c >= W:
+		return "."
+	var row: String = grid[r]
+	return row[c]
+
+
+func _is_solid_char(ch: String) -> bool:
+	return ch == "#" or ch == "="
+
+
+func _solid_at(p: Vector3) -> bool:
+	var c := int(floor(p.x))
+	var r := H - 1 - int(floor(p.y))
+	return _is_solid_char(_cell(c, r))
+
+
+## Altura do topo do primeiro bloco sólido abaixo da célula.
+func _floor_below(c: int, r: int) -> float:
+	for rr in range(r, H):
+		if _is_solid_char(_cell(c, rr)):
+			return float(H - rr)
+	return 0.0
+
+
+func _build_level() -> void:
+	var run: Dictionary = Rooms.make_tutorial() if tutorial else Rooms.make_run(rng)
+	grid = run["grid"]
+	final_col = run["final_col"]
+	W = String(grid[0]).length()
+
+	# Blocos sólidos: junta células vizinhas da mesma linha num bloco só.
+	for r in H:
+		var c := 0
+		while c < W:
+			var ch := _cell(c, r)
+			if _is_solid_char(ch):
+				var start := c
+				while c < W and _cell(c, r) == ch:
+					c += 1
+				_add_block(start, c, r, ch)
+			else:
+				c += 1
+
+	# Tampa de lajes claras sobre cada chão exposto.
+	for r in H:
+		var c := 0
+		while c < W:
+			if _cell(c, r) == "#" and _cell(c, r - 1) != "#":
+				var start := c
+				while c < W and _cell(c, r) == "#" and _cell(c, r - 1) != "#":
+					c += 1
+				var w := float(c - start)
+				var top := float(H - r)
+				_box(Vector3(start + w * 0.5, top - 0.04, -0.5), Vector3(w + 0.02, 0.12, 4.04), mat_cap, false)
+			else:
+				c += 1
+
+	# Objetos especiais.
+	for r in H:
+		for c in W:
+			var ch := _cell(c, r)
+			var pos := Vector3(c + 0.5, H - r - 0.5, 0.0)
+			match ch:
+				"P":
+					player = PlayerScript.new()
+					add_child(player)
+					player.setup(self, pos - Vector3(0, 0.5, 0))
+				"b":
+					_spawn_enemy("brute", pos - Vector3(0, 0.5, 0))
+				"B":
+					boss = _spawn_enemy("boss", pos - Vector3(0, 0.5, 0))
+				"f":
+					_spawn_enemy("flyer", pos)
+				"w":
+					_spawn_enemy("wolf", pos - Vector3(0, 0.5, 0))
+				"s":
+					_spawn_enemy("caster", pos)
+				"O":
+					_spawn_enemy("portal", Vector3(pos.x, _floor_below(c, r), 0.0))
+				"H":
+					_make_pickup(pos + Vector3(0, -0.1, 0))
+				"t":
+					_make_torch(Vector3(pos.x, pos.y, -1.9))
+				"c":
+					_make_column(Vector3(pos.x, _floor_below(c, r), -1.9), rng.randf_range(4.0, 6.0), 0.32)
+				"C":
+					_make_cage(Vector3(pos.x, _floor_below(c, r), -0.9))
+				"d":
+					_spawn_enemy("dummy", pos - Vector3(0, 0.5, 0))
+				"X":
+					exit_pos = pos - Vector3(0, 0.5, 0)
+					_make_exit(exit_pos)
+				"v":
+					_make_breakable(pos - Vector3(0, 0.5, 0), "pot")
+				"R":
+					var rid: String = Data.PHASE_RELICS[0][0]
+					if not rid in state.relics:
+						_make_altar(pos - Vector3(0, 0.5, 0), rid)
+				"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "k":
+					_make_sign(pos - Vector3(0, 0.5, 0), ch)
+
+	# Paredes externas altas (para nada sair do labirinto por cima).
+	_box(Vector3(0.5, 16.0, -0.5), Vector3(1, 10, 4), mat_stone, true)
+	_box(Vector3(W - 0.5, 16.0, -0.5), Vector3(1, 10, 4), mat_stone, true)
+
+	_build_background()
+	_build_foreground()
+
+
+func _add_block(c0: int, c1: int, r: int, ch: String) -> void:
+	var w := float(c1 - c0)
+	var x := c0 + w * 0.5
+	var top := float(H - r)
+	if ch == "#":
+		_box(Vector3(x, top - 0.5, -0.5), Vector3(w, 1.0, 4.0), mat_stone, true)
+	else:
+		_box(Vector3(x, top - 0.25, -0.4), Vector3(w, 0.5, 2.2), mat_marble, true)
+
+
+func _box(center: Vector3, size: Vector3, mat: Material, collide: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = center
+	level_root.add_child(mi)
+	if collide:
+		var sb := StaticBody3D.new()
+		sb.position = center
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = size
+		cs.shape = bs
+		sb.add_child(cs)
+		level_root.add_child(sb)
+	return mi
+
+
+func _make_column(base: Vector3, height: float, radius: float) -> void:
+	var col := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius * 1.05
+	cm.height = height
+	cm.radial_segments = 12
+	col.mesh = cm
+	col.material_override = mat_marble
+	col.position = base + Vector3(0, height * 0.5, 0)
+	level_root.add_child(col)
+	var s := radius * 2.8
+	_box(base + Vector3(0, 0.15, 0), Vector3(s, 0.3, s), mat_marble, false)
+	_box(base + Vector3(0, height - 0.12, 0), Vector3(s, 0.25, s), mat_marble, false)
+
+
+func _make_torch(p: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = p
+	level_root.add_child(root)
+	_box(p + Vector3(0, -0.35, 0), Vector3(0.1, 0.55, 0.1), mat_bronze, false)
+	var bowl := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.2
+	cm.bottom_radius = 0.09
+	cm.height = 0.16
+	cm.radial_segments = 8
+	bowl.mesh = cm
+	bowl.material_override = mat_bronze
+	bowl.position = Vector3(0, -0.05, 0)
+	root.add_child(bowl)
+	var flame := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.6, 0.8)
+	flame.mesh = q
+	flame.material_override = Fx.glow_mat(Color(phase_info["torch"]).darkened(0.1), 3.0, true)
+	flame.position = Vector3(0, 0.28, 0.05)
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(flame)
+	var core := MeshInstance3D.new()
+	var q2 := QuadMesh.new()
+	q2.size = Vector2(0.28, 0.42)
+	core.mesh = q2
+	core.material_override = Fx.glow_mat(Color("#ffe08a"), 5.0, true)
+	core.position = Vector3(0, 0.2, 0.08)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	var light := OmniLight3D.new()
+	light.light_color = Color(phase_info["torch"])
+	light.light_energy = 2.4
+	light.omni_range = 7.5
+	light.shadow_enabled = true
+	light.position = Vector3(0, 0.35, 0.4)
+	root.add_child(light)
+	var em := Fx.embers(Color("#ffb04a"), 14, Vector3(0.12, 0.05, 0.12), 1.6)
+	em.position = Vector3(0, 0.3, 0.05)
+	root.add_child(em)
+	torches.append({"light": light, "base": 2.4, "phase": rng.randf() * 10.0, "flame": flame})
+
+
+func _make_cage(base: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = base
+	level_root.add_child(root)
+	god_pivot = Node3D.new()
+	root.add_child(god_pivot)
+	var cage_art: String = Data.GODS[god_id]["cage"]
+	god_frames = Art.frames(cage_art)
+	# retratos de 96 px (Iansã, Oxalá) ficam na metade do tamanho para caber na prisão
+	var big := cage_art.begins_with("god_")
+	god_sprite = Art.sprite(god_frames[0], 0.48 if big else 1.0)
+	god_sprite.flip_h = not big
+	god_pivot.add_child(god_sprite)
+	for i in 10:
+		var a := TAU * i / 10.0
+		var bar := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.05, 2.3, 0.05)
+		bar.mesh = bm
+		bar.material_override = Fx.glow_mat(Color("#9b7bff"), 0.9)
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bar.position = Vector3(cos(a) * 0.9, 1.15, sin(a) * 0.6)
+		root.add_child(bar)
+		cage_bars.append(bar)
+	for y in [0.06, 2.32]:
+		var ring := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.0
+		cm.bottom_radius = 1.0
+		cm.height = 0.12
+		cm.radial_segments = 16
+		ring.mesh = cm
+		ring.material_override = mat_bronze
+		ring.position = Vector3(0, y, 0)
+		ring.scale = Vector3(1.0, 1.0, 0.68)
+		root.add_child(ring)
+		if y > 1.0:
+			cage_bars.append(ring)
+	cage_light = OmniLight3D.new()
+	cage_light.light_color = Color("#9b7bff")
+	cage_light.light_energy = 1.8
+	cage_light.omni_range = 4.5
+	cage_light.position = Vector3(0, 1.3, 1.0)
+	root.add_child(cage_light)
+
+
+func _build_background() -> void:
+	# Muro do fundo, plataforma traseira e um "pórtico" de colunas quebradas.
+	_box(Vector3(W * 0.5, 7.0, -5.2), Vector3(W + 40.0, 30.0, 1.0), mat_wall, false)
+	_box(Vector3(W * 0.5, 1.1, -3.75), Vector3(W + 40.0, 1.0, 2.5), mat_stone, false)
+	var x := 2.0
+	while x < W:
+		var h := rng.randf_range(7.0, 10.0) if rng.randf() < 0.75 else rng.randf_range(2.5, 5.0)
+		_make_column(Vector3(x, 1.6, -3.9), h, 0.42)
+		if rng.randf() < 0.35:
+			# Janela distante com luar.
+			# Janela para o céu do Olimpo (arte do jogo), com moldura de mármore.
+			var win := MeshInstance3D.new()
+			var q := QuadMesh.new()
+			q.size = Vector2(1.6, 2.4)
+			win.mesh = q
+			var wm := StandardMaterial3D.new()
+			wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			wm.albedo_texture = Art.tex("platform_background")
+			wm.albedo_color = Color(1.25, 1.25, 1.5)
+			wm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			wm.uv1_scale = Vector3(0.22, 0.6, 1.0)
+			wm.uv1_offset = Vector3(rng.randf_range(0.0, 0.75), 0.05, 0.0)
+			win.material_override = wm
+			var wy := rng.randf_range(6.0, 8.0)
+			win.position = Vector3(x + 2.6, wy, -4.68)
+			level_root.add_child(win)
+			_box(Vector3(x + 2.6, wy - 1.3, -4.6), Vector3(2.0, 0.25, 0.3), mat_marble, false)
+			_box(Vector3(x + 2.6, wy + 1.3, -4.6), Vector3(2.0, 0.25, 0.3), mat_marble, false)
+			var moon := OmniLight3D.new()
+			moon.light_color = Color("#7f9cff")
+			moon.light_energy = 0.6
+			moon.omni_range = 4.0
+			moon.position = Vector3(x + 2.6, wy, -3.8)
+			level_root.add_child(moon)
+		x += rng.randf_range(4.5, 7.0)
+	# Abismo violeta lá embaixo (onde os buracos caem).
+	var abyss := StandardMaterial3D.new()
+	abyss.albedo_color = Color("#0c0818")
+	abyss.emission_enabled = true
+	abyss.emission = Color("#3b1d6e")
+	abyss.emission_energy_multiplier = 0.8
+	_box(Vector3(W * 0.5, -4.0, -0.5), Vector3(W + 40.0, 0.5, 12.0), abyss, false)
+	# Poeira suspensa no ar, iluminada pelas tochas.
+	var dust := Fx.embers(Color("#d8d2ff"), 140, Vector3(W * 0.5, 5.0, 3.0), 9.0, 0.15, 1.2)
+	dust.position = Vector3(W * 0.5, 5.5, -0.5)
+	dust.visibility_aabb = AABB(Vector3(-W * 0.5 - 4.0, -8.0, -6.0), Vector3(W + 8.0, 18.0, 12.0))
+	level_root.add_child(dust)
+
+
+func _build_foreground() -> void:
+	# Escombros e correntes perto da câmera: ficam desfocados e dão profundidade.
+	var mat_fg := StandardMaterial3D.new()
+	mat_fg.albedo_color = Color("#1a1c2c")
+	mat_fg.roughness = 1.0
+	var x := 3.0
+	while x < W:
+		if rng.randf() < 0.6:
+			var h := rng.randf_range(0.8, 2.4)
+			var w := rng.randf_range(0.6, 1.4)
+			_box(Vector3(x, -1.0 + h * 0.5 + 1.0, rng.randf_range(3.2, 4.3)), Vector3(w, h + 1.0, w), mat_fg, false)
+		if rng.randf() < 0.3:
+			_box(Vector3(x + 1.5, 10.5, 2.6), Vector3(0.08, 4.0, 0.08), mat_bronze, false)
+		x += rng.randf_range(4.0, 8.0)
+
+
+func _spawn_enemy(kind: String, pos: Vector3):
+	var e = EnemyScript.new()
+	add_child(e)
+	e.setup(self, kind, pos)
+	enemies.append(e)
+	return e
+
+
+# ================================================================ Loop
+
+func _process(delta: float) -> void:
+	time += delta
+	if not rescued and not game_over:
+		phase_time += delta
+	combo_t -= delta
+	if combo_t <= 0.0 and combo > 0:
+		combo = 0
+	_update_altars()
+	_update_drops(delta)
+	if can_interact() and Input.is_action_just_pressed("interact"):
+		_talk_to_god()
+	if tutorial:
+		_update_tutorial()
+
+	for t in torches:
+		var l: OmniLight3D = t["light"]
+		var ph: float = t["phase"]
+		var f := 0.82 + 0.1 * sin(time * 11.0 + ph) + 0.08 * sin(time * 23.7 + ph * 2.3)
+		l.light_energy = float(t["base"]) * f
+		var fl: Node3D = t["flame"]
+		fl.scale = Vector3(1.0, 0.88 + 0.16 * f, 1.0)
+
+	if god_sprite:
+		god_sprite.texture = god_frames[int(time * 6.0) % god_frames.size()]
+	_update_pickups()
+
+	if player == null:
+		return
+	var p: Vector3 = player.global_position
+	var look_ahead := float(player.facing) * 1.4
+	cam_focus.x = lerpf(cam_focus.x, p.x + look_ahead, 1.0 - exp(-4.0 * delta))
+	cam_focus.y = lerpf(cam_focus.y, maxf(p.y, 2.0) + 2.1, 1.0 - exp(-3.0 * delta))
+	cam_focus.x = clampf(cam_focus.x, 9.5, W - 9.5)
+	var s := shake * shake
+	var off := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), 0.0) * s * 0.35
+	camera.position = Vector3(cam_focus.x, cam_focus.y + 1.8, 14.0) + off
+	camera.look_at(Vector3(cam_focus.x, cam_focus.y + 0.2, 0.0) + off * 0.6, Vector3.UP)
+	shake = maxf(0.0, shake - delta * 2.0)
+
+	if not plea_played and p.x > final_col + 3.0:
+		plea_played = true
+		boss_visible = true
+		if boss != null and is_instance_valid(boss):
+			boss.aggro = true
+		hud.banner("GUARDIÃO DA SOMBRA", "Derrote-o para libertar %s" % Data.NAMES[god_id])
+		hud.say_lines(_lines(Data.GODS[god_id]["plea"]))
+
+
+func _physics_process(delta: float) -> void:
+	_update_enemy_shots(delta)
+	_update_waves(delta)
+	for pr in projectiles.duplicate():
+		var n: Node3D = pr["node"]
+		var dir: float = pr["dir"]
+		pr["life"] = float(pr["life"]) - delta
+		n.position.x += dir * 24.0 * delta
+		n.rotation.z = rng.randf_range(-0.12, 0.12)
+		var hit := false
+		for e in enemies.duplicate():
+			if not is_instance_valid(e) or e.dead:
+				continue
+			var c: Vector2 = e.center()
+			if absf(c.x - n.position.x) < e.half.x + 0.5 and absf(c.y - n.position.y) < e.half.y + 0.3:
+				# raio à distância: mais fraco que o combo (12-26); o presente de Xangô o fortalece
+				var dmg := rng.randi_range(10, 12) if state.bolt_unlocked else rng.randi_range(7, 9)
+				e.take_hit(dmg, dir, false, rng.randf() < 0.15)
+				if state.has_relic("corrente"):
+					_chain_lightning(e, dmg)
+				hit = true
+				break
+		if not hit and hit_breakables(n.position.x, n.position.y, 0.4, 0.3):
+			hit = true
+		if hit or float(pr["life"]) <= 0.0 or _solid_at(n.position):
+			Fx.burst(level_root, n.position, Color("#44e6de"), 24, 6.0, 0.5)
+			Fx.flash_light(level_root, n.position, Color("#44e6de"), 5.0, 5.0, 0.25)
+			if hit:
+				shake = maxf(shake, 0.4)
+				hitstop(0.06)
+			n.queue_free()
+			projectiles.erase(pr)
+
+
+# ================================================================ Combate (chamado por Zeus e inimigos)
+
+## Congela o jogo por um instante no impacto: dá "peso" ao golpe.
+func hitstop(duration: float) -> void:
+	hitstop_depth += 1
+	Engine.time_scale = 0.04
+	await get_tree().create_timer(duration, true, false, true).timeout
+	hitstop_depth -= 1
+	if hitstop_depth <= 0:
+		hitstop_depth = 0
+		Engine.time_scale = 1.0
+
+
+func spawn_slash(pos: Vector3, dir: int, step: int, color := Color(0, 0, 0, 0), size := 1.0) -> void:
+	var colors := [Color("#ffd36b"), Color("#ffe39a"), Color("#7ff8f0")]
+	var col: Color = color if color.a > 0.0 else colors[clampi(step, 0, 2)]
+	var big := step == 2
+	var mesh := Fx.arc_mesh(0.7 if big else 0.55, 1.45 if big else 1.05, -1.35, 1.35, 20)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var mat := Fx.glow_mat(col, 4.5 if big else 3.2)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	mi.scale = Vector3(float(dir), -1.0 if step == 1 else 1.0, 1.0) * size
+	mi.rotation.z = (0.25 if step == 0 else -0.25 if step == 1 else 0.0) * dir
+	level_root.add_child(mi)
+	var tw := mi.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", mi.scale * 1.18, 0.16)
+	tw.tween_method(func(v: float): mat.set_shader_parameter("fade", v), 1.0, 0.0, 0.18)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+func spawn_bolt(pos: Vector3, dir: int) -> void:
+	var n := Node3D.new()
+	n.position = pos
+	level_root.add_child(n)
+	var core := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.1, 0.1, 0.1)
+	core.mesh = bm
+	core.material_override = Fx.glow_mat(Color("#7ff8f0"), 6.0)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(core)
+	var halo := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.8, 0.7)
+	halo.mesh = q
+	halo.material_override = Fx.glow_mat(Color("#44e6de"), 1.6, true)
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(halo)
+	var l := OmniLight3D.new()
+	l.light_color = Color("#44e6de")
+	l.light_energy = 3.0
+	l.omni_range = 5.0
+	n.add_child(l)
+	projectiles.append({"node": n, "dir": float(dir), "life": 0.9})
+	Fx.flash_light(level_root, pos, Color("#44e6de"), 4.0, 4.0, 0.15)
+	shake = maxf(shake, 0.2)
+
+
+func on_enemy_killed(e, reward: bool) -> void:
+	enemies.erase(e)
+	if reward:
+		var gain := 25 if e == boss else (10 if e.kind == "portal" else (3 if e.kind == "flyer" else 5))
+		if e.kind == "portal":
+			hud.toast("Portal fechado! As ondas pararam.")
+			shake = maxf(shake, 0.8)
+		state.dracmas += gain
+		add_score(int(Data.SCORE.get(e.kind, 80)) if e != boss else int(Data.SCORE["boss"]))
+		if player and not player.dead and state.has_relic("semente"):
+			player.hp = mini(player.max_hp, player.hp + 3)
+			Fx.damage_number(level_root, player.global_position + Vector3(0, 2.2, 0.6), "+3", Color("#7dffa8"), false)
+		if player and not player.dead:
+			player.add_special(30.0 if e == boss else (22.0 if e.kind == "portal" else 12.0))
+		var c: Vector2 = e.center()
+		Fx.damage_number(level_root, Vector3(c.x, c.y + 1.2, 0.6), "+%d dracmas" % gain, Color("#f4b537"))
+		# às vezes o vilão solta uma gota de cura (mais fácil quando a vida está baixa)
+		var low: bool = player != null and player.hp < player.max_hp * 0.4
+		if e.kind != "dummy" and rng.randf() < (0.3 if low else 0.14):
+			spawn_drop("heal_small", Vector3(c.x, c.y, 0.0))
+		if e.kind == "portal" or e == boss:
+			spawn_drop("heal_big", Vector3(c.x, c.y, 0.0))
+	if e == boss:
+		_open_cage()
+
+
+## Queda no abismo. Devolve true se o herói continua (volta para a borda), false se acabaram as vidas.
+func on_pit_fall() -> bool:
+	if tutorial:
+		hud.toast("Caiu! No treino você não perde vidas.")
+		return true
+	var alive: bool = state.lose_life()
+	if alive:
+		hud.banner("CAIU NO ABISMO", "-1 vida · Vidas restantes: %d" % state.lives)
+		hud.flash_lives()
+		return true
+	_game_over_sequence()
+	return false
+
+
+func on_player_died() -> void:
+	if game_over:
+		return
+	game_over = true
+	shake = 1.0
+	if tutorial:
+		# no treino não se perde vida: recomeça na hora
+		hud.banner("TENTE DE NOVO", "No treino você não perde vidas")
+		await get_tree().create_timer(1.6, true, false, true).timeout
+		Engine.time_scale = 1.0
+		get_tree().reload_current_scene()
+		return
+	_death_slowmo()
+	var alive: bool = state.lose_life()
+	if not alive:
+		_game_over_sequence()
+		return
+	var who := String(player.hero["name"]).to_upper()
+	if alive:
+		hud.banner("%s CAIU" % who, "Vidas restantes: %d · A sombra reergue o labirinto..." % state.lives)
+	else:
+		hud.banner("FIM DE JOGO", "Todas as vidas se foram")
+	await get_tree().create_timer(2.8, true, false, true).timeout
+	Engine.time_scale = 1.0
+	if alive:
+		get_tree().reload_current_scene()
+	else:
+		state.lives = state.MAX_LIVES
+		state.run_count = 0
+		state.go_dialogue(Data.GAME_OVER, "res://map.tscn")
+
+
+## Câmera lenta enquanto os pixels do herói voam (depois do hit-stop do golpe).
+func _death_slowmo() -> void:
+	await get_tree().create_timer(0.1, true, false, true).timeout
+	Engine.time_scale = 0.35
+	await get_tree().create_timer(0.7, true, false, true).timeout
+	Engine.time_scale = 1.0
+
+
+func _game_over_sequence() -> void:
+	game_over = true
+	shake = 1.0
+	hud.banner("FIM DE JOGO", "Todas as vidas se foram")
+	state.last_defeat = {"hero": state.hero, "phase": state.phase, "score": score, "time": int(phase_time)}
+	await get_tree().create_timer(2.4, true, false, true).timeout
+	Engine.time_scale = 1.0
+	Ui.fade_to(self, "res://gameover.tscn")     # a tela de fim de jogo restaura as vidas
+
+
+func _open_cage() -> void:
+	rescued = true
+	boss_visible = false
+	shake = 1.2
+	hitstop(0.3)
+	var center := god_pivot.global_position + Vector3(0, 1.1, 0)
+	Fx.flash_light(level_root, center + Vector3(0, 0, 1.0), Color(1, 1, 1), 8.0, 9.0, 0.6)
+	Fx.burst(level_root, center, Color("#b89cff"), 70, 7.0, 0.9)
+	Fx.burst(level_root, center, Color("#ffd36b"), 40, 5.0, 1.0)
+	for bar in cage_bars:
+		var b: Node3D = bar
+		var away := Vector3(b.position.x, 0.8, b.position.z + 0.4).normalized()
+		var tw := b.create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(b, "position", b.position + away * 3.0, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(b, "scale", Vector3.ONE * 0.01, 0.5)
+		tw.chain().tween_callback(b.queue_free)
+	cage_light.light_color = Color("#ffd36b")
+	cage_light.light_energy = 2.4
+	var jump := god_pivot.create_tween()
+	jump.tween_property(god_pivot, "position:y", 0.9, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	jump.tween_property(god_pivot, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	state.dracmas += 30
+	state.rescue(god_id)
+	var name: String = Data.NAMES[god_id]
+	hud.banner("%s LIBERTADO!" % name.to_upper(), "Presente: %s · +30 dracmas" % Data.GODS[god_id]["gift"])
+	# Bônus de fim de fase: fase concluída + rapidez + vidas que sobraram.
+	var time_bonus := maxi(0, 3000 - int(phase_time) * 10)
+	var life_bonus: int = state.lives * Data.SCORE_LIFE
+	score += Data.SCORE_CLEAR + time_bonus + life_bonus
+	var record: bool = state.record_score(state.phase, score)
+	if "--autoplay" in OS.get_cmdline_user_args():
+		print("PONTOS fase %d: %d (combo max %d, parries %d)" % [state.phase, score, best_combo, parries])
+	hud.show_results({"score": score, "clear": Data.SCORE_CLEAR, "time": time_bonus, "secs": int(phase_time),
+		"lives": life_bonus, "combo": best_combo, "parries": parries, "record": record, "best": state.best_score(state.phase)})
+	await get_tree().create_timer(1.2).timeout
+	hud.toast("Aproxime-se e aperte E para falar com %s" % name)
+
+
+# ================================================================ Fase 0 (treino)
+
+func _make_sign(base: Vector3, id: String) -> void:
+	var post := _box(base + Vector3(0, 0.55, -0.6), Vector3(0.12, 1.1, 0.12), mat_bronze, false)
+	post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var board := _box(base + Vector3(0, 1.25, -0.6), Vector3(1.3, 0.55, 0.08), mat_marble, false)
+	board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# o texto do comando aparece nítido no HUD quando o herói chega perto (ver _update_tutorial)
+	var gem := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.35, 0.35)
+	gem.mesh = q
+	gem.material_override = Fx.glow_mat(Color("#7ff8f0"), 2.5, true)
+	gem.position = base + Vector3(0, 1.25, -0.5)
+	level_root.add_child(gem)
+	signs.append({"pos": base, "id": id, "done": false})
+
+
+func _make_exit(base: Vector3) -> void:
+	# Anel de luz dourada: a saída do treino.
+	var ring := MeshInstance3D.new()
+	ring.mesh = Fx.arc_mesh(0.95, 1.15, 0.0, TAU, 40)
+	ring.material_override = Fx.glow_mat(Color("#ffd36b"), 3.5)
+	ring.position = base + Vector3(0, 1.25, 0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	level_root.add_child(ring)
+	var core := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.9, 1.9)
+	core.mesh = q
+	core.material_override = Fx.glow_mat(Color("#fff1c8"), 0.9, true)
+	core.position = base + Vector3(0, 1.25, -0.05)
+	level_root.add_child(core)
+	var l := OmniLight3D.new()
+	l.light_color = Color("#ffd36b")
+	l.light_energy = 2.0
+	l.omni_range = 5.0
+	l.position = base + Vector3(0, 1.3, 1.0)
+	level_root.add_child(l)
+	var em := Fx.embers(Color("#ffd36b"), 20, Vector3(0.8, 0.8, 0.1), 1.5)
+	em.position = base + Vector3(0, 1.2, 0)
+	level_root.add_child(em)
+
+
+func _update_tutorial() -> void:
+	if player == null or player.dead or leaving:
+		return
+	if player.hp < player.max_hp * 0.35:
+		player.hp = player.max_hp     # no treino o Oráculo protege o herói
+	var p: Vector3 = player.global_position
+	var hint := ""
+	for sg in signs:
+		if p.x > sg["pos"].x - 3.0 and p.x < sg["pos"].x + 9.0:
+			hint = Data.TUTORIAL_SIGNS[sg["id"]][0]
+	hud.set_hint(hint)
+	for sg in signs:
+		if not sg["done"] and absf(p.x - sg["pos"].x) < 1.6 and absf(p.y - sg["pos"].y) < 2.5:
+			sg["done"] = true
+			hud.say_lines([_line("narrador", Data.TUTORIAL_SIGNS[sg["id"]][1])])
+			if sg["id"] == "6":
+				player.special = player.SPECIAL_MAX
+	if exit_pos != Vector3.INF and absf(p.x - exit_pos.x) < 0.9 and absf(p.y - exit_pos.y) < 2.0:
+		leaving = true
+		state.tutorial_done = true
+		state.save_game()
+		Fx.flash_light(level_root, exit_pos + Vector3(0, 1.3, 1.2), Color("#ffd36b"), 8.0, 8.0, 0.5)
+		await get_tree().create_timer(0.4).timeout
+		state.run_count = 0
+		state.map_node = 0
+		state.go_dialogue(Data.TUTORIAL_END, "res://map.tscn")
+
+
+## Pode falar com o deus libertado? (perto da prisão aberta)
+func can_interact() -> bool:
+	if not rescued or leaving or player == null or player.dead or god_pivot == null:
+		return false
+	var d: Vector3 = god_pivot.global_position - player.global_position
+	return absf(d.x) < 2.6 and absf(d.y) < 2.5
+
+
+func _talk_to_god() -> void:
+	leaving = true
+	player.velocity = Vector3.ZERO
+	Fx.flash_light(level_root, god_pivot.global_position + Vector3(0, 1.2, 1.2), Color("#ffd36b"), 6.0, 6.0, 0.5)
+	await get_tree().create_timer(0.35).timeout
+	state.run_count = 0
+	state.lives = state.MAX_LIVES
+	state.map_node = state.phase
+	var lines: Array = []
+	for l in Data.GODS[god_id]["thanks"]:
+		var line := {"who": l[0], "text": l[1], "bg": "freed"}
+		if l.size() > 2:
+			line["face"] = l[2]
+		lines.append(line)
+	state.go_dialogue(lines, "res://map.tscn")
+
+
+# ================================================================ História (de Story.swift)
+
+func _line(who: String, text: String) -> Dictionary:
+	var portrait = null
+	if Data.TALK.has(who):
+		portrait = Art.tex(Data.TALK[who] + "_talk_01")
+	return {"name": Data.NAMES.get(who, who), "text": text, "portrait": portrait}
+
+
+func _lines(pairs: Array) -> Array:
+	var out: Array = []
+	for p in pairs:
+		out.append(_line(p[0], p[1]))
+	return out
+
+
+# ================================================================ Especiais dos heróis
+
+## Zeus · Tempestade do Olimpo: um raio cai em cada vilão à vista.
+func special_storm(p) -> void:
+	shake = maxf(shake, 1.0)
+	Fx.flash_light(level_root, p.global_position + Vector3(0, 4, 2), Color("#bff8ff"), 10.0, 14.0, 0.5)
+	var targets: Array = []
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and absf(e.global_position.x - p.global_position.x) < 12.0:
+			targets.append(e)
+	if targets.is_empty():
+		_strike(p.global_position + Vector3(p.facing * 3.0, 0, 0), null, 0)
+	var delay := 0.0
+	for e in targets:
+		_strike_later(e, delay, int(48 * p.dmg_mult))
+		delay += 0.09
+
+
+func _strike_later(e, delay: float, dmg: int) -> void:
+	if delay > 0.0:
+		await get_tree().create_timer(delay).timeout
+	if is_instance_valid(e) and not e.dead:
+		_strike(e.global_position, e, dmg)
+
+
+func _strike(at: Vector3, e, dmg: int) -> void:
+	var bolt := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.22, 14.0, 0.22)
+	bolt.mesh = bm
+	var mat := Fx.glow_mat(Color("#bff8ff"), 7.0)
+	bolt.material_override = mat
+	bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bolt.position = Vector3(at.x, at.y + 7.0, 0.3)
+	level_root.add_child(bolt)
+	var tw := bolt.create_tween()
+	tw.tween_method(func(v: float): mat.set_shader_parameter("fade", v), 1.0, 0.0, 0.3)
+	tw.tween_callback(bolt.queue_free)
+	Fx.burst(level_root, at + Vector3(0, 0.6, 0.3), Color("#7ff8f0"), 30, 7.0, 0.5)
+	Fx.flash_light(level_root, at + Vector3(0, 1.5, 1.0), Color("#7ff8f0"), 7.0, 6.0, 0.25)
+	if e != null:
+		e.take_hit(dmg, 1.0 if rng.randf() < 0.5 else -1.0, true, rng.randf() < 0.35)
+	hitstop(0.04)
+
+
+## Iansã · Vendaval: um tornado avança à frente dela e acerta os vilões várias vezes, puxando-os junto.
+func special_wind(p) -> void:
+	shake = maxf(shake, 0.8)
+	var dir: float = float(p.facing)
+	var start: Vector3 = p.global_position + Vector3(dir * 1.0, 0, 0)
+	var tornado := Node3D.new()
+	tornado.position = start + Vector3(0, 0.2, 0.3)
+	level_root.add_child(tornado)
+	var mats: Array = []
+	for k in 4:
+		var ring := MeshInstance3D.new()
+		ring.mesh = Fx.arc_mesh(0.3 + k * 0.22, 0.42 + k * 0.24, 0.0, TAU * 0.8, 18)
+		var m := Fx.glow_mat(Color("#ffe6c4") if k % 2 == 0 else Color("#ffb26b"), 2.4)
+		ring.material_override = m
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.position.y = 0.3 + k * 0.55
+		ring.rotation.x = PI * 0.5
+		tornado.add_child(ring)
+		mats.append(m)
+	var hit_times := {}
+	var dur := 1.0
+	var tw := tornado.create_tween()
+	tw.tween_method(func(v: float):
+		tornado.position.x = start.x + dir * 8.0 * v
+		tornado.rotation.y = v * 40.0
+		for e in enemies.duplicate():
+			if not is_instance_valid(e) or e.dead:
+				continue
+			var ec: Vector2 = e.center()
+			if absf(ec.x - tornado.position.x) < 1.6 and absf(ec.y - tornado.position.y - 1.0) < 2.4:
+				var last: float = hit_times.get(e, -1.0)
+				if v - last > 0.22:
+					hit_times[e] = v
+					e.take_hit(int(22 * p.dmg_mult), dir, false, rng.randf() < 0.2)
+					if not e.dead and e.kind != "portal" and e.kind != "boss":
+						e.global_position.x = lerpf(e.global_position.x, tornado.position.x, 0.5)
+		, 0.0, 1.0, dur)
+	tw.tween_method(func(f: float):
+		for m in mats:
+			m.set_shader_parameter("fade", f), 1.0, 0.0, 0.25)
+	tw.tween_callback(tornado.queue_free)
+	Fx.burst(level_root, start + Vector3(0, 1, 0.3), Color("#ffe6c4"), 40, 6.0, 0.6)
+
+
+## Oxalá · Luz da Criação: cúpula de luz que cura o herói e fere todos os vilões por perto.
+func special_light(p) -> void:
+	var c: Vector3 = p.global_position
+	p.hp = mini(p.max_hp, p.hp + 35)
+	Fx.damage_number(level_root, c + Vector3(0, 2.2, 0.6), "+35", Color("#7dffa8"), true)
+	var dome := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	dome.mesh = sm
+	var mat := Fx.glow_mat(Color("#fffbe8"), 1.2)
+	dome.material_override = mat
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dome.position = c + Vector3(0, 0.6, 0)
+	dome.scale = Vector3.ONE * 0.3
+	level_root.add_child(dome)
+	var tw := dome.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(dome, "scale", Vector3(7.0, 5.0, 2.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float): mat.set_shader_parameter("fade", v), 1.0, 0.0, 0.7)
+	tw.chain().tween_callback(dome.queue_free)
+	Fx.flash_light(level_root, c + Vector3(0, 1.5, 1.5), Color("#fffbe8"), 10.0, 12.0, 0.6)
+	Fx.burst(level_root, c + Vector3(0, 1.0, 0.3), Color("#ffffff"), 60, 7.0, 0.8)
+	shake = maxf(shake, 0.7)
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var d: Vector3 = e.global_position - c
+		if absf(d.x) < 7.0 and absf(d.y) < 4.5:
+			e.take_hit(int(45 * p.dmg_mult), signf(d.x) if d.x != 0.0 else 1.0, true, false)
+
+
+## Xangô · Machado da Justiça: golpe no chão com onda de fogo e trovão dos dois lados.
+func special_quake(p) -> void:
+	shake = maxf(shake, 1.3)
+	hitstop(0.12)
+	var c: Vector3 = p.global_position
+	for dir in [-1, 1]:
+		for k in 4:
+			spawn_slash(c + Vector3(dir * (0.8 + k * 1.3), 0.4, 0.35), dir, 2, Color("#ff7a3d") if k % 2 == 0 else Color("#ffd36b"), 1.0 + k * 0.2)
+	Fx.flash_light(level_root, c + Vector3(0, 1.2, 1.2), Color("#ff7a3d"), 9.0, 10.0, 0.4)
+	Fx.burst(level_root, c + Vector3(0, 0.3, 0.3), Color("#ff9a4a"), 60, 9.0, 0.7)
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var d: Vector3 = e.global_position - c
+		if absf(d.x) < 6.5 and absf(d.y) < 3.5:
+			e.take_hit(int(60 * p.dmg_mult), signf(d.x) if d.x != 0.0 else 1.0, true, rng.randf() < 0.3)
+
+
+# ================================================================ Portais, magias inimigas e romãs
+
+func spawn_from_portal(kind: String, pos: Vector3):
+	var e = _spawn_enemy(kind, pos)
+	e.state = "chase" if kind != "caster" else "patrol"
+	Fx.burst(level_root, pos + Vector3(0, 0.8, 0.3), Color("#6fd8ff"), 30, 5.0, 0.6)
+	Fx.flash_light(level_root, pos + Vector3(0, 1.0, 0.8), Color("#6fd8ff"), 4.0, 5.0, 0.3)
+	e.pivot.scale = Vector3(0.1, 0.1, 1.0)
+	return e
+
+
+func on_portal_opened(_portal) -> void:
+	if not portal_hint_shown:
+		portal_hint_shown = true
+		hud.toast("Um portal se abriu: vilões de outras mitologias atravessam! Destrua o portal.")
+
+
+func spawn_enemy_shot(from: Vector3, dir: Vector3, dmg: int, color := Color("#ff6a2a"), speed := 7.5) -> void:
+	var n := Node3D.new()
+	n.position = from
+	level_root.add_child(n)
+	var ball := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.7, 0.7)
+	ball.mesh = q
+	ball.material_override = Fx.glow_mat(color, 4.0, true)
+	ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(ball)
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = 2.0
+	l.omni_range = 3.5
+	n.add_child(l)
+	var trail := Fx.embers(color.lightened(0.3), 16, Vector3(0.1, 0.1, 0.05), 0.5, 0.3, 3.0)
+	n.add_child(trail)
+	enemy_shots.append({"node": n, "vel": dir * speed, "life": 3.0, "dmg": dmg, "color": color})
+
+
+func _update_enemy_shots(delta: float) -> void:
+	for sh in enemy_shots.duplicate():
+		var n: Node3D = sh["node"]
+		var v: Vector3 = sh["vel"]
+		n.position += v * delta
+		sh["life"] = float(sh["life"]) - delta
+		var pc: Vector2 = player.center()
+		if sh.get("reflected", false):
+			# tiro devolvido pelo parry: agora fere os vilões (dano dobrado)
+			var hit_enemy := false
+			for e in enemies.duplicate():
+				if is_instance_valid(e) and not e.dead:
+					var ec: Vector2 = e.center()
+					if absf(ec.x - n.position.x) < e.half.x + 0.3 and absf(ec.y - n.position.y) < e.half.y + 0.3:
+						e.take_hit(int(sh["dmg"]) * 2, signf(v.x), true, true)
+						hit_enemy = true
+						break
+			if hit_enemy or float(sh["life"]) <= 0.0 or _solid_at(n.position):
+				Fx.burst(level_root, n.position, Color("#fff1c8"), 24, 5.0, 0.4)
+				n.queue_free()
+				enemy_shots.erase(sh)
+			continue
+		var hit_player: bool = not player.dead and absf(pc.x - n.position.x) < player.half.x + 0.25 and absf(pc.y - n.position.y) < player.half.y + 0.25
+		if hit_player and player.parry_t > 0.0:
+			# APARADO: o tiro volta mais rápido na direção de quem atirou
+			sh["reflected"] = true
+			sh["vel"] = -v * 1.7
+			sh["life"] = 2.0
+			player.parry_success(null, n.position.x)
+			continue
+		if hit_player:
+			player.take_damage(int(sh["dmg"]), n.position.x)
+		if hit_player or float(sh["life"]) <= 0.0 or _solid_at(n.position):
+			Fx.burst(level_root, n.position, sh["color"], 16, 4.0, 0.4)
+			n.queue_free()
+			enemy_shots.erase(sh)
+
+
+func _make_pickup(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	level_root.add_child(root)
+	var spr := Art.sprite(Art.tex("pomegranate"), 0.9, false)   # power-up menor no cenário
+	spr.position.y = 0.0
+	root.add_child(spr)
+	var l := OmniLight3D.new()
+	l.light_color = Color("#ff4d6d")
+	l.light_energy = 0.7
+	l.omni_range = 1.6
+	l.position = Vector3(0, 0, 0.6)
+	root.add_child(l)
+	pickups.append({"node": root, "y": pos.y})
+
+
+func _update_pickups() -> void:
+	if player == null:
+		return
+	for pk in pickups.duplicate():
+		var n: Node3D = pk["node"]
+		n.position.y = float(pk["y"]) + sin(time * 3.0) * 0.12
+		var pc: Vector2 = player.center()
+		if absf(pc.x - n.position.x) < 0.7 and absf(pc.y - n.position.y) < 1.0 and player.hp < player.max_hp:
+			player.hp = mini(player.max_hp, player.hp + 25)
+			Fx.damage_number(level_root, n.position + Vector3(0, 0.6, 0.6), "+25", Color("#7dffa8"), true)
+			Fx.burst(level_root, n.position, Color("#ff4d6d"), 20, 3.0, 0.5)
+			n.queue_free()
+			pickups.erase(pk)
+
+
+
+# ================================================================ Pontos, parry e relíquias
+
+## Multiplicador de pontos pelo combo: +5% por acerto seguido, até x3.
+func score_mult() -> float:
+	return 1.0 + minf(float(combo), 40.0) * 0.05
+
+
+func add_score(base: int) -> void:
+	if tutorial:
+		return
+	score += int(base * score_mult())
+
+
+func register_hit() -> void:
+	combo += 1
+	combo_t = 3.0
+	best_combo = maxi(best_combo, combo)
+
+
+func on_player_hurt() -> void:
+	combo = 0
+
+
+func on_parry(p, source) -> void:
+	parries += 1
+	if "--autoplay" in OS.get_cmdline_user_args():
+		print("PARRY ", source.kind if source != null and is_instance_valid(source) else "tiro")
+	register_hit()
+	add_score(Data.SCORE_PARRY)
+	p.add_special(15.0)
+	var at: Vector3 = p.global_position + Vector3(p.facing * 0.5, 0.9, 0.4)
+	spawn_slash(at, p.facing, 2, Color("#fff1c8"), 1.4)
+	Fx.burst(level_root, at, Color("#ffe39a"), 36, 6.0, 0.45)
+	Fx.flash_light(level_root, at + Vector3(0, 0, 0.8), Color("#fff1c8"), 7.0, 6.0, 0.25)
+	Fx.damage_number(level_root, at + Vector3(0, 1.0, 0.3), "PARRY!", Color("#ffe39a"), true)
+	shake = maxf(shake, 0.5)
+	hitstop(0.13)
+	if source != null and is_instance_valid(source) and not source.dead:
+		source.parried(1.4)
+	if state.has_relic("egide"):
+		# Égide: onda de choque em volta do herói
+		spawn_slash(p.global_position + Vector3(0, 0.8, 0.3), 1, 2, Color("#44e6de"), 2.6)
+		spawn_slash(p.global_position + Vector3(0, 0.8, 0.3), -1, 2, Color("#44e6de"), 2.6)
+		for e in enemies.duplicate():
+			if is_instance_valid(e) and not e.dead and e.global_position.distance_to(p.global_position) < 3.6:
+				e.take_hit(int(22 * p.dmg_mult), signf(e.global_position.x - p.global_position.x), true, false)
+
+
+## Queda do Martelo: impacto no chão.
+func slam_impact(pos: Vector3, dmg: int) -> void:
+	shake = maxf(shake, 0.9)
+	hitstop(0.07)
+	Fx.burst(level_root, pos + Vector3(0, 0.1, 0.3), Color("#d9c7a0"), 50, 7.0, 0.6)
+	Fx.flash_light(level_root, pos + Vector3(0, 0.6, 1.0), Color("#ffe9c4"), 5.0, 6.0, 0.3)
+	spawn_slash(pos + Vector3(0, 0.15, 0.3), 1, 2, Color("#d9c7a0"), 1.8)
+	spawn_slash(pos + Vector3(0, 0.15, 0.3), -1, 2, Color("#d9c7a0"), 1.8)
+	hit_breakables(pos.x, pos.y + 0.5, 2.4, 1.0)
+	for e in enemies.duplicate():
+		if is_instance_valid(e) and not e.dead:
+			var c: Vector2 = e.center()
+			if absf(c.x - pos.x) < 2.7 and absf(c.y - pos.y - 0.6) < 1.6:
+				e.take_hit(dmg, signf(c.x - pos.x), true, rng.randf() < 0.2)
+
+
+## Oxê de Xangô: onda de trovão que corre pelo chão e atravessa os vilões.
+func spawn_wave(pos: Vector3, dir: int, dmg: int) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = Fx.arc_mesh(0.5, 1.2, -1.2, 1.2, 16)
+	var mat := Fx.glow_mat(Color("#ff6a5a"), 4.0)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos + Vector3(0, 0.6, 0.3)
+	mi.scale = Vector3(float(dir), 1.0, 1.0)
+	level_root.add_child(mi)
+	var l := OmniLight3D.new()
+	l.light_color = Color("#ff6a5a")
+	l.light_energy = 2.0
+	l.omni_range = 3.0
+	mi.add_child(l)
+	waves.append({"node": mi, "mat": mat, "dir": float(dir), "life": 0.55, "dmg": dmg, "hit": []})
+
+
+func _update_waves(delta: float) -> void:
+	for w in waves.duplicate():
+		var n: MeshInstance3D = w["node"]
+		w["life"] = float(w["life"]) - delta
+		n.position.x += float(w["dir"]) * 15.0 * delta
+		(w["mat"] as ShaderMaterial).set_shader_parameter("fade", clampf(float(w["life"]) / 0.2, 0.0, 1.0))
+		for e in enemies.duplicate():
+			if is_instance_valid(e) and not e.dead and not e in w["hit"]:
+				var c: Vector2 = e.center()
+				if absf(c.x - n.position.x) < e.half.x + 0.6 and absf(c.y - n.position.y) < e.half.y + 0.8:
+					w["hit"].append(e)
+					e.take_hit(int(w["dmg"]), float(w["dir"]), false, false)
+		if float(w["life"]) <= 0.0 or _solid_at(n.position):
+			n.queue_free()
+			waves.erase(w)
+
+
+## Raio em Cadeia: o raio salta para mais 2 vilões próximos.
+func _chain_lightning(first, dmg: int) -> void:
+	var from: Vector3 = first.global_position + Vector3(0, first.half.y, 0)
+	var done := [first]
+	for i in 2:
+		var best = null
+		var bd := 6.0
+		for e in enemies:
+			if is_instance_valid(e) and not e.dead and not e in done:
+				var d := from.distance_to(e.global_position + Vector3(0, e.half.y, 0))
+				if d < bd:
+					bd = d
+					best = e
+		if best == null:
+			return
+		var to: Vector3 = best.global_position + Vector3(0, best.half.y, 0)
+		_zap(from, to)
+		best.take_hit(maxi(1, int(dmg * 0.7)), signf(to.x - from.x), false, false)
+		done.append(best)
+		from = to
+
+
+func _zap(a: Vector3, b: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	var len := a.distance_to(b)
+	bm.size = Vector3(len, 0.08, 0.08)
+	mi.mesh = bm
+	var mat := Fx.glow_mat(Color("#bff8ff"), 6.0)
+	mi.material_override = mat
+	mi.position = (a + b) * 0.5 + Vector3(0, 0, 0.3)
+	mi.rotation.z = atan2(b.y - a.y, b.x - a.x)
+	level_root.add_child(mi)
+	var tw := mi.create_tween()
+	tw.tween_method(func(v: float): mat.set_shader_parameter("fade", v), 1.0, 0.0, 0.2)
+	tw.tween_callback(mi.queue_free)
+
+
+# ---------------------------------------------------------------- Altares de relíquias
+
+## Coloca até 2 altares com as relíquias da fase que ainda não foram encontradas.
+func _place_altars() -> void:
+	var todo: Array = []
+	for rid in Data.PHASE_RELICS.get(state.phase, []):
+		if not rid in state.relics:
+			todo.append(rid)
+	var fracs := [0.4, 0.72]
+	for i in todo.size():
+		var target := int(final_col * fracs[i % 2])
+		for off in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]:
+			var c: int = target + off
+			var spot := _standable(c)
+			if spot >= 0:
+				_make_altar(Vector3(c + 0.5, H - spot - 1, 0.0), todo[i])
+				break
+
+
+## Linha da célula mais baixa onde dá para ficar de pé na coluna c (-1 se não houver).
+func _standable(c: int) -> int:
+	for r in range(H - 2, 1, -1):
+		if not _is_solid_char(_cell(c, r)) and not _is_solid_char(_cell(c, r - 1)) and _is_solid_char(_cell(c, r + 1)) \
+				and not _is_solid_char(_cell(c - 1, r)) and not _is_solid_char(_cell(c + 1, r)):
+			return r
+	return -1
+
+
+func _make_altar(base: Vector3, rid: String) -> void:
+	var info: Dictionary = Data.RELICS[rid]
+	var col := Color(info["color"])
+	var ped := _box(base + Vector3(0, 0.35, -0.2), Vector3(0.9, 0.7, 0.9), mat_marble, false)
+	ped.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_box(base + Vector3(0, 0.74, -0.2), Vector3(1.05, 0.1, 1.05), mat_bronze, false)
+	var root := Node3D.new()
+	root.position = base + Vector3(0, 1.3, 0.0)
+	level_root.add_child(root)
+	var spr := Art.sprite(Art.tex("relic_" + rid), 0.42, false)
+	spr.position.y = 0.0
+	root.add_child(spr)
+	var halo := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.0, 1.0)
+	halo.mesh = q
+	halo.material_override = Fx.glow_mat(col, 0.8, true)
+	halo.position = Vector3(0, 0, -0.1)
+	root.add_child(halo)
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 1.6
+	l.omni_range = 3.5
+	l.position = Vector3(0, 0, 0.8)
+	root.add_child(l)
+	var em := Fx.embers(col, 14, Vector3(0.5, 0.5, 0.1), 1.2)
+	root.add_child(em)
+	altars.append({"node": root, "id": rid, "y": root.position.y})
+
+
+func _update_altars() -> void:
+	if player == null or player.dead:
+		return
+	for a in altars.duplicate():
+		var n: Node3D = a["node"]
+		n.position.y = float(a["y"]) + sin(time * 2.4) * 0.12
+		n.rotation.y = sin(time * 1.3) * 0.5
+		var p: Vector3 = player.global_position
+		if absf(p.x - n.position.x) < 1.0 and absf(p.y + 1.0 - n.position.y) < 1.6:
+			var rid: String = a["id"]
+			var info: Dictionary = Data.RELICS[rid]
+			var equipped: bool = state.unlock_relic(rid)
+			altars.erase(a)
+			Fx.burst(level_root, n.position, Color(info["color"]), 60, 6.0, 0.8)
+			Fx.flash_light(level_root, n.position + Vector3(0, 0, 1.0), Color(info["color"]), 8.0, 7.0, 0.5)
+			n.queue_free()
+			add_score(300)
+			hud.banner("RELÍQUIA: %s" % String(info["name"]).to_upper(), info["desc"])
+			hud.refresh_build()
+			if equipped:
+				hud.toast("Equipada! (%d/%d)  ·  Troque a build no mapa com B" % [state.build.size(), Data.MAX_BUILD])
+			else:
+				hud.toast("Build cheia: equipe no mapa com B")
+
+
+
+# ================================================================ Quebráveis e gotas de cura
+
+const BREAK_KINDS := {
+	"pot": {"art": "prop_pot", "hp": 1},
+	"amphora": {"art": "prop_amphora", "hp": 1},
+	"crate": {"art": "prop_crate", "hp": 2},
+	"urn": {"art": "prop_urn", "hp": 3},      # urna amaldiçoada: mais dura, sempre dá cura grande
+}
+
+
+## Espalha vasos pelo caminho (6 a 9), longe do começo e da arena do chefe.
+func _place_breakables() -> void:
+	var count := rng.randi_range(6, 9)
+	var used: Array = []
+	for a in altars:
+		used.append(int((a["node"] as Node3D).position.x))
+	var tries := 0
+	while count > 0 and tries < 200:
+		tries += 1
+		var c := rng.randi_range(8, final_col - 3)
+		var near := false
+		for u in used:
+			if absi(u - c) < 4:
+				near = true
+		if near:
+			continue
+		var r := _standable(c)
+		if r < 0:
+			continue
+		var roll := rng.randf()
+		var kind := "pot" if roll < 0.4 else ("amphora" if roll < 0.7 else ("crate" if roll < 0.9 else "urn"))
+		_make_breakable(Vector3(c + 0.5, H - r - 1, 0.0), kind)
+		used.append(c)
+		count -= 1
+
+
+func _make_breakable(base: Vector3, kind: String) -> void:
+	var info: Dictionary = BREAK_KINDS[kind]
+	var art: String = info["art"]
+	if not ResourceLoader.exists("res://assets/%s.png" % art):
+		art = "pomegranate"
+	var spr := Art.sprite(Art.tex(art), 1.0, true)
+	spr.position = base + Vector3(0, spr.position.y, -0.15)
+	level_root.add_child(spr)
+	breakables.append({"sprite": spr, "kind": kind, "hp": int(info["hp"]), "pos": base,
+		"half": Vector2(spr.texture.get_width() * 0.5 * Art.PX, spr.texture.get_height() * 0.5 * Art.PX)})
+
+
+## Golpes do herói (corpo a corpo, raio, ondas) também acertam os quebráveis. Devolve true se acertou algum.
+func hit_breakables(cx: float, cy: float, rx: float, ry: float) -> bool:
+	var any := false
+	for b in breakables.duplicate():
+		var hb: Vector2 = b["half"]
+		var p: Vector3 = b["pos"]
+		if absf(p.x - cx) < rx + hb.x and absf(p.y + hb.y - cy) < ry + hb.y:
+			any = true
+			b["hp"] = int(b["hp"]) - 1
+			var spr: Sprite3D = b["sprite"]
+			if int(b["hp"]) > 0:
+				var tw := spr.create_tween()
+				tw.tween_property(spr, "modulate", Color(2, 2, 2), 0.05)
+				tw.tween_property(spr, "modulate", Color(1, 1, 1), 0.1)
+				Fx.burst(level_root, p + Vector3(0, hb.y, 0.3), Color("#e7d4ac"), 8, 3.0, 0.3)
+				continue
+			_break(b)
+	return any
+
+
+func _break(b: Dictionary) -> void:
+	breakables.erase(b)
+	var spr: Sprite3D = b["sprite"]
+	var p: Vector3 = b["pos"]
+	Fx.pixel_explode(level_root, spr, false, 1.0)
+	spr.queue_free()
+	shake = maxf(shake, 0.25)
+	add_score(25)
+	if ResourceLoader.exists("res://assets/prop_shards.png"):
+		var sh := Art.sprite(Art.tex("prop_shards"), 1.0, true)
+		sh.position = p + Vector3(0, sh.position.y, -0.2)
+		level_root.add_child(sh)
+		var tw := sh.create_tween()
+		tw.tween_interval(6.0)
+		tw.tween_property(sh, "modulate:a", 0.0, 1.0)
+		tw.tween_callback(sh.queue_free)
+	var at := p + Vector3(0, 0.5, 0)
+	var roll := rng.randf()
+	match b["kind"]:
+		"urn":
+			spawn_drop("heal_big", at)
+			spawn_drop("coins", at + Vector3(0.4, 0, 0))
+		"crate":
+			spawn_drop("heal_small" if roll < 0.5 else "coins", at)
+			spawn_drop("coins", at + Vector3(-0.3, 0, 0))
+		_:
+			if roll < 0.55:
+				spawn_drop("heal_small", at)
+			elif roll < 0.85:
+				spawn_drop("coins", at)
+
+
+## Gota que pula para fora e fica quicando no chão até o herói pegar.
+func spawn_drop(kind: String, at: Vector3) -> void:
+	var art: String = {"heal_small": "drop_heal_small", "heal_big": "drop_heal_big", "coins": "drop_coins"}[kind]
+	if not ResourceLoader.exists("res://assets/%s.png" % art):
+		art = "pomegranate"
+	var root := Node3D.new()
+	root.position = at
+	level_root.add_child(root)
+	var spr := Art.sprite(Art.tex(art), 0.8 if kind == "heal_small" else 1.0, false)
+	spr.position.y = 0.0
+	root.add_child(spr)
+	if kind != "coins":
+		var l := OmniLight3D.new()
+		l.light_color = Color("#ff4d6d")
+		l.light_energy = 1.2
+		l.omni_range = 2.0
+		l.position = Vector3(0, 0, 0.6)
+		root.add_child(l)
+	drops.append({"node": root, "kind": kind, "vel": Vector3(rng.randf_range(-2.5, 2.5), rng.randf_range(5.0, 7.0), 0.0),
+		"t": 0.0, "rest": false})
+
+
+func _update_drops(delta: float) -> void:
+	if player == null:
+		return
+	for d in drops.duplicate():
+		var n: Node3D = d["node"]
+		d["t"] = float(d["t"]) + delta
+		if not d["rest"]:
+			var v: Vector3 = d["vel"]
+			v.y -= 22.0 * delta
+			var np := n.position + v * delta
+			if _solid_at(np + Vector3(0, -0.25, 0)) and v.y < 0.0:
+				if v.y < -3.0:
+					v.y = -v.y * 0.4          # quica
+					v.x *= 0.6
+				else:
+					d["rest"] = true
+					v = Vector3.ZERO
+					np.y = floorf(np.y - 0.25) + 1.0 + 0.25
+			if _solid_at(Vector3(np.x, np.y, 0)):
+				v.x = 0.0
+				np.x = n.position.x
+			d["vel"] = v
+			n.position = np
+			if n.position.y < -4.0:
+				n.queue_free()
+				drops.erase(d)
+				continue
+		else:
+			n.get_child(0).position.y = sin(float(d["t"]) * 4.0) * 0.08
+		if player.dead or float(d["t"]) < 0.35:
+			continue
+		var pc: Vector2 = player.center()
+		if absf(pc.x - n.position.x) < 0.8 and absf(pc.y - n.position.y) < 1.0:
+			var kind: String = d["kind"]
+			if kind == "coins":
+				var g := rng.randi_range(4, 9)
+				state.dracmas += g
+				Fx.damage_number(level_root, n.position + Vector3(0, 0.6, 0.6), "+%d dracmas" % g, Color("#f4b537"), false)
+			else:
+				if player.hp >= player.max_hp:
+					continue          # vida cheia: a gota fica esperando
+				var amount := 10 if kind == "heal_small" else 30
+				player.hp = mini(player.max_hp, player.hp + amount)
+				Fx.damage_number(level_root, n.position + Vector3(0, 0.6, 0.6), "+%d" % amount, Color("#7dffa8"), true)
+				Fx.burst(level_root, n.position, Color("#ff6a8a"), 20, 3.0, 0.5)
+			n.queue_free()
+			drops.erase(d)
