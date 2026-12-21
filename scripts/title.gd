@@ -10,7 +10,7 @@ const Ui = preload("res://scripts/ui.gd")
 var state
 var t := 0.0
 var bg: TextureRect
-var title: Label
+var title: Control
 var options: Array = []      # [{"id", "label"}]
 var labels: Array = []
 var idx := 0
@@ -57,13 +57,25 @@ func _build() -> void:
 	add_child(side)
 	add_child(Ui.vignette(0.75))
 
-	title = Ui.label(64, Ui.GOLD, 16)
-	title.text = "LABYRINTH\nOF THE GODS"
-	Ui.place(title, 0.0, 0.0, 70, 70, 700, 250)
+	# Logo gerado com o ChatGPT (art_src/logo, logo_a). Alternativa em assets/logo_alt.png.
+	if ResourceLoader.exists("res://assets/logo.png"):
+		var logo := TextureRect.new()
+		logo.texture = Art.tex("logo")
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		Ui.place(logo, 0.0, 0.0, 34, 14, 610, 324)
+		logo.pivot_offset = Vector2(288, 155)
+		title = logo
+	else:
+		var tl := Ui.label(64, Ui.GOLD, 16)
+		tl.text = "LABYRINTH\nOF THE GODS"
+		Ui.place(tl, 0.0, 0.0, 70, 70, 700, 250)
+		title = tl
 	add_child(title)
-	var sub := Ui.label(24, Ui.TURQUOISE, 8)
+	var sub := Ui.label(22, Ui.TURQUOISE, 8)
 	sub.text = "Capítulo 1 · O Encontro dos Panteões"
-	Ui.place(sub, 0.0, 0.0, 74, 258, 700, 292)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Ui.place(sub, 0.0, 0.0, 34, 318, 610, 348)
 	add_child(sub)
 
 	options = []
@@ -100,7 +112,8 @@ func _update_menu() -> void:
 func _process(delta: float) -> void:
 	t += delta
 	bg.position = Vector2(-38.0 + sin(t * 0.1) * 30.0, -22.0 + cos(t * 0.08) * 14.0)
-	title.modulate = Color(1, 1, 1) * (1.0 + 0.08 * sin(t * 2.0))
+	title.modulate = Color(1, 1, 1) * (1.0 + 0.06 * sin(t * 2.0))
+	title.scale = Vector2.ONE * (1.0 + 0.012 * sin(t * 1.3))     # respira devagar
 	if busy:
 		return
 	if Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("move_right"):
