@@ -50,6 +50,8 @@ func _think(delta: float) -> void:
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
 	var p: Vector3 = pl.global_position
+	if "--dashlog" in OS.get_cmdline_user_args() and pl.dash_t > 0.13:
+		print("DASH frame=%d ar=%s" % [Engine.get_frames_drawn(), pl.dash_air])
 	for a in ["move_left", "move_right", "attack", "dash", "bolt", "skip", "special", "interact", "parry", "move_down"]:
 		Input.action_release(a)
 	# Apara tiros que estão chegando (testa o parry e o reflexo).

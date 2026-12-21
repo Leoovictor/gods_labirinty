@@ -67,6 +67,35 @@ def cut_grid(sheet, rows, target=30, ref_row=0, colors=24):
         print(base, len(group), canvas)
 
 
+def cut_ride(sheet, base, row, height=36, canvas=(96, 64), colors=24):
+    """Dash montado (folha 2x4): recorta uma linha; os quadros ficam no mesmo lugar da célula, base no chão do quadro."""
+    path = os.path.join(HERE, sheet + '.png')
+    if not os.path.exists(path):
+        print('falta', sheet); return
+    cells, cw = cells_of(keyed(path), 2, 4)
+    boxes = [c.getbbox() for c in cells[row]]
+    top = min(b[1] for b in boxes if b); bot = max(b[3] for b in boxes if b)
+    scale = height / (bot - top)
+    group = []
+    for c, cell in enumerate(cells[row]):
+        b = cell.getbbox()
+        part = cell.crop(b)
+        small = part.resize((max(1, round(part.width * scale)), max(1, round(part.height * scale))), Image.BOX)
+        x = round(canvas[0] / 2 + (b[0] - cw / 2) * scale)
+        y = round(canvas[1] - (bot - b[1]) * scale)
+        group.append((f'{base}_{c + 1:02d}', small, x, y))
+    strip = Image.new('RGBA', (sum(g[1].width for g in group), max(g[1].height for g in group)))
+    x0 = 0
+    for g in group:
+        strip.alpha_composite(g[1], (x0, 0)); x0 += g[1].width
+    palette = strip.convert('RGB').quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    for name, small, x, y in group:
+        frame = Image.new('RGBA', canvas)
+        frame.alpha_composite(quantized(small, palette), (max(0, min(canvas[0] - small.width, x)), max(0, min(canvas[1] - small.height, y))))
+        save(name, frame)
+    print(base, len(group), canvas)
+
+
 def align(im, ref, r=8):
     """Desloca `im` (inteiro, até r px) para casar com `ref`: a cabeça não pula entre os quadros."""
     A = np.asarray(ref.convert('RGBA')).astype(np.float32)
@@ -130,6 +159,10 @@ if __name__ == '__main__':
     for who in ('zeus', 'xango', 'ogum', 'iansa', 'oxala'):
         if not only or who in only:
             cut_talk(f'{who}_talk_sheet', f'{who}_portrait')
+    if not only or 'ride' in only:
+        # dash do Zeus: linha 0 = surfando no raio, linha 1 = montado na nuvem
+        cut_ride('zeus_dash_sheet', 'zeus_pf_ride', 0)
+        cut_ride('zeus_dash_sheet', 'zeus_pf_cloud', 1, height=42)
     if not only or 'oracle' in only:
         # o Oráculo fica em art_src/oracle
         HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'oracle')

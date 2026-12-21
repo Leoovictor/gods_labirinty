@@ -118,3 +118,17 @@ for hero in ("zeus", "xango", "ogum", "iansa", "oxala"):
         "Row 4: a diving ground slam from the air, 4 frames: in the air with the weapon raised high, plunging straight down with "
         "the weapon pointed at the ground, impact on one knee with a ring of dust and stone chips, standing up. "
         "Same costume, colours and proportions in all 16 frames, the standing frames the same height as the attached sheet. " + KEY))
+
+# ---- Dash do Zeus montado num raio (linha 1) ou numa nuvem de tempestade (linha 2). cut_sprites.py → zeus_pf_ride_*.
+SHEETS.append(dict(name="zeus_dash_sheet", aspect="16:9", ref="refs/zeus_platform_sheet.png", prompt=STYLE +
+    "Create NEW animation frames for an existing side-view action sprite sheet of Zeus (white hair and beard, gold laurel "
+    "crown, ivory tunic with gold Greek-key hem, bronze bracers, sandals), " + SMALL +
+    "Match the attached sprite sheet EXACTLY in character design, costume, colours, proportions, size and pixel scale. "
+    "Layout: a strict grid of 2 rows and 4 columns with wide empty gaps, every cell the same size, Zeus the same size in every "
+    "cell. Every frame in side view, FACING RIGHT, flying fast to the right (a quick dash). "
+    "Row 1: Zeus surfing standing on a long horizontal turquoise lightning bolt like a board, crouched and leaning forward, "
+    "beard and hair blown back, crackling turquoise sparks and short speed lines behind; 4 frames of a looping animation where "
+    "the bolt flickers and changes shape slightly. "
+    "Row 2: Zeus riding on top of a small dark-grey storm cloud with turquoise lightning flickering inside it, crouched and "
+    "leaning forward, hair blown back, wisps of cloud trailing behind; 4 frames of a looping animation. "
+    "Same costume, colours and proportions in all 8 frames. " + KEY))

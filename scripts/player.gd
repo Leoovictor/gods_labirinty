@@ -94,6 +94,9 @@ var anim_crouch: Array
 var anim_low: Array
 var anim_parry: Array
 var anim_slam: Array
+var anim_ride: Array          # dash no chão: Zeus surfando no raio (vazio para quem não tem a arte)
+var anim_cloud: Array         # dash no ar: Zeus montado na nuvem
+var dash_air := false
 
 
 func setup(g, pos: Vector3) -> void:
@@ -135,6 +138,8 @@ func setup(g, pos: Vector3) -> void:
 	anim_low = Art.frames_opt(prefix + "_low")
 	anim_parry = Art.frames_opt(prefix + "_parry")
 	anim_slam = Art.frames_opt(prefix + "_slam")
+	anim_ride = Art.frames_opt(prefix + "_ride")
+	anim_cloud = Art.frames_opt(prefix + "_cloud")
 	if anim_special.is_empty():
 		# Iansã e Oxalá: os quadros 3-4 do ataque são o especial; o golpe final usa os quadros 1-2.
 		anim_special = [anim_attack[1], anim_attack[2], anim_attack[3], anim_attack[3]]
@@ -233,6 +238,7 @@ func _physics_process(delta: float) -> void:
 			facing = 1 if input_x > 0.0 else -1
 		dash_t = DASH_TIME
 		dash_cd = DASH_COOLDOWN
+		dash_air = not is_on_floor()
 		if not is_on_floor():
 			air_dash_used = true
 		iframes = maxf(iframes, DASH_TIME + 0.06)
@@ -575,9 +581,13 @@ func _animate(delta: float) -> void:
 	elif special_anim_t > 0.0:
 		tex = anim_special[clampi(int(k_sp * anim_special.size()), 0, anim_special.size() - 1)]
 	elif dash_t > 0.0:
-		tex = anim_dash[int(anim_t * 16.0) % 2] if not anim_dash.is_empty() else anim_run[1]
-		sx = 1.12
-		sy = 0.9
+		var ride: Array = anim_cloud if dash_air and not anim_cloud.is_empty() else anim_ride
+		if not ride.is_empty():
+			tex = ride[int(anim_t * 18.0) % ride.size()]
+		else:
+			tex = anim_dash[int(anim_t * 16.0) % 2] if not anim_dash.is_empty() else anim_run[1]
+			sx = 1.12
+			sy = 0.9
 	elif stagger_t > 0.0 and not anim_hurt.is_empty():
 		tex = anim_hurt[0] if stagger_t > 0.12 else anim_hurt[1]
 	elif throw_t > 0.0:
