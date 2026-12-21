@@ -52,6 +52,18 @@ func _think(delta: float) -> void:
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
 	var p: Vector3 = pl.global_position
+	if "--shottest" in OS.get_cmdline_user_args():
+		# teste: um vilão atira uma bolinha no herói a cada 2 s; o bot fica parado e rebate
+		if Engine.get_physics_frames() % 60 == 30:
+			var shooter = null
+			for e in game.enemies:
+				if is_instance_valid(e) and not e.dead and absf(e.global_position.x - p.x) < 12.0:
+					shooter = e
+					break
+			var from := p + Vector3(5.0, 1.0, 0.0) if shooter == null else Vector3(shooter.center().x, shooter.center().y, 0.0)
+			game.spawn_enemy_shot(from, (p + Vector3(0, 0.9, 0) - from).normalized(), 10, Color("#9b6bff"), 7.0, shooter)
+		for a2 in ["move_left", "move_right"]:
+			Input.action_release(a2)
 	if "--glide" in OS.get_cmdline_user_args() and pl.velocity.y < 0.0 and not pl.is_on_floor():
 		Input.action_press("jump")         # teste do Planar: segura o pulo na descida
 	if "--gatetest" in OS.get_cmdline_user_args() and game.gate_closed:
@@ -71,7 +83,15 @@ func _think(delta: float) -> void:
 		var sn: Node3D = sh["node"]
 		var sv: Vector3 = sh["vel"]
 		var rel: Vector3 = sn.position - (p + Vector3(0, 0.7, 0))
-		if rel.length() < 1.3 and rel.dot(sv) < 0.0 and pl.parry_cd <= 0.0:
+		if "--swat" in OS.get_cmdline_user_args():
+			# teste: rebate a bolinha com o golpe (J) em vez do parry
+			if rel.length() < 2.0 and rel.dot(sv) < 0.0:
+				pl.facing = 1 if rel.x > 0.0 else -1
+				if pl.attack_step < 0 and rel.length() < 1.6:
+					pl._start_attack(0, 0.0)          # golpe direto (o toque simulado do bot chega um quadro atrasado)
+				break
+			continue
+		if rel.length() < 2.2 and rel.dot(sv) < 0.0 and pl.parry_cd <= 0.0:
 			Input.action_press("parry")
 			if "--debug" in OS.get_cmdline_user_args():
 				print("BOT parry")

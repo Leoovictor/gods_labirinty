@@ -1105,7 +1105,7 @@ func on_portal_opened(_portal) -> void:
 		hud.toast("Um portal se abriu: vilões de outras mitologias atravessam! Destrua o portal.")
 
 
-func spawn_enemy_shot(from: Vector3, dir: Vector3, dmg: int, color := Color("#ff6a2a"), speed := 7.5) -> void:
+func spawn_enemy_shot(from: Vector3, dir: Vector3, dmg: int, color := Color("#ff6a2a"), speed := 7.5, owner = null) -> void:
 	var n := Node3D.new()
 	n.position = from
 	level_root.add_child(n)
@@ -1123,7 +1123,7 @@ func spawn_enemy_shot(from: Vector3, dir: Vector3, dmg: int, color := Color("#ff
 	n.add_child(l)
 	var trail := Fx.embers(color.lightened(0.3), 16, Vector3(0.1, 0.1, 0.05), 0.5, 0.3, 3.0)
 	n.add_child(trail)
-	enemy_shots.append({"node": n, "vel": dir * speed, "life": 3.0, "dmg": dmg, "color": color})
+	enemy_shots.append({"node": n, "vel": dir * speed, "life": 3.0, "dmg": dmg, "color": color, "owner": owner, "ball": ball, "light": l})
 
 
 func _update_enemy_shots(delta: float) -> void:
@@ -1141,6 +1141,8 @@ func _update_enemy_shots(delta: float) -> void:
 					var ec: Vector2 = e.center()
 					if absf(ec.x - n.position.x) < e.half.x + 0.3 and absf(ec.y - n.position.y) < e.half.y + 0.3:
 						e.take_hit(int(sh["dmg"]) * 2, signf(v.x), true, true)
+						if "--autoplay" in OS.get_cmdline_user_args():
+							print("TIRO DEVOLVIDO ACERTOU %s" % e.kind)
 						hit_enemy = true
 						break
 			if hit_enemy or float(sh["life"]) <= 0.0 or _solid_at(n.position):
@@ -1149,11 +1151,9 @@ func _update_enemy_shots(delta: float) -> void:
 				enemy_shots.erase(sh)
 			continue
 		var hit_player: bool = not player.dead and absf(pc.x - n.position.x) < player.half.x + 0.25 and absf(pc.y - n.position.y) < player.half.y + 0.25
-		if hit_player and player.parry_t > 0.0:
-			# APARADO: o tiro volta mais rápido na direção de quem atirou
-			sh["reflected"] = true
-			sh["vel"] = -v * 1.7
-			sh["life"] = 2.0
+		# APARADO: com o parry ativo, o tiro é devolvido já de perto (não precisa encostar no herói)
+		if player.parry_t > 0.0 and not player.dead and Vector2(n.position.x, n.position.y).distance_to(pc) < PARRY_SHOT_RADIUS:
+			_reflect_shot(sh)
 			player.parry_success(null, n.position.x)
 			continue
 		if hit_player:
@@ -1860,3 +1860,52 @@ func _prop_stairs(b: Vector3) -> void:
 	for i in steps:
 		_box(b + Vector3(i * 0.5, 0.2 + i * 0.4, 0), Vector3(0.55, 0.4 + i * 0.8, 1.4), mat_stone, false)
 	_box(b + Vector3(steps * 0.5 + 0.4, steps * 0.4 - 0.1, 0), Vector3(0.4, 0.3, 1.2), mat_cap, false)
+
+
+
+# ================================================================ Devolver tiros
+
+const PARRY_SHOT_RADIUS := 1.5
+
+
+## O tiro passa a ser do herói: volta mais rápido mirando em quem atirou (ou pelo mesmo caminho) e muda de cor.
+func _reflect_shot(sh: Dictionary) -> void:
+	var n: Node3D = sh["node"]
+	var v: Vector3 = sh["vel"]
+	var spd := maxf(v.length() * 1.8, 11.0)
+	var dir := -v.normalized()
+	var owner = sh.get("owner")
+	if owner != null and is_instance_valid(owner) and not owner.dead:
+		var oc: Vector2 = owner.center()
+		dir = (Vector3(oc.x, oc.y, 0.0) - Vector3(n.position.x, n.position.y, 0.0)).normalized()
+	sh["reflected"] = true
+	sh["vel"] = dir * spd
+	if "--autoplay" in OS.get_cmdline_user_args():
+		print("REBATE frame=%d" % Engine.get_physics_frames())
+	sh["life"] = 2.0
+	var col: Color = (player.hero_color as Color).lerp(Color.WHITE, 0.3)
+	if sh.has("ball") and is_instance_valid(sh["ball"]):
+		(sh["ball"] as MeshInstance3D).material_override = Fx.glow_mat(col, 5.0, true)
+		(sh["ball"] as MeshInstance3D).scale = Vector3.ONE * 1.25
+	if sh.has("light") and is_instance_valid(sh["light"]):
+		(sh["light"] as OmniLight3D).light_color = col
+	Fx.burst(level_root, n.position, col, 18, 5.0, 0.35)
+	Fx.flash_light(level_root, n.position + Vector3(0, 0, 0.8), col, 4.0, 4.0, 0.15)
+
+
+## Golpe corpo a corpo que acerta um tiro também o rebate (chamado pelo herói a cada golpe).
+func reflect_shots(cx: float, cy: float, rx: float, ry: float) -> bool:
+	var any := false
+	for sh in enemy_shots:
+		if sh.get("reflected", false):
+			continue
+		var n: Node3D = sh["node"]
+		if absf(n.position.x - cx) < rx + 0.35 and absf(n.position.y - cy) < ry + 0.35:
+			_reflect_shot(sh)
+			any = true
+	if any:
+		Fx.damage_number(level_root, Vector3(cx, cy + 0.9, 0.6), "REBATIDO!", Color("#fff1c8"), true)
+		add_score(Data.SCORE_PARRY / 2)
+		hitstop(0.05)
+		shake = maxf(shake, 0.3)
+	return any

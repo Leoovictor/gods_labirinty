@@ -289,6 +289,9 @@ func _physics_process(delta: float) -> void:
 			attack_queued = true
 	if attack_step >= 0:
 		attack_t += delta
+		# durante todo o golpe a lâmina rebate bolinhas de poder (não só no instante do acerto)
+		var rr := 1.9 if attack_step == 2 else 1.5
+		game.reflect_shots(global_position.x + facing * rr * 0.5, global_position.y + (0.3 if low_attack else 0.8), rr * 0.5 + 0.2, 0.95)
 		if not attack_hit_done and attack_t >= ATTACK_HIT_AT[attack_step]:
 			attack_hit_done = true
 			_do_hit()

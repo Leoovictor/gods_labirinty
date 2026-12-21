@@ -354,9 +354,9 @@ func _ranged() -> void:
 	var from := global_position + Vector3(facing * (half.x + 0.2), half.y * 1.1, 0.2)
 	if kind == "boss":
 		for a in [-0.25, 0.0, 0.25]:
-			game.spawn_enemy_shot(from, Vector3(facing * cos(a), sin(a) + 0.05, 0.0).normalized(), 14, Color("#9b6bff"), 7.0)
+			game.spawn_enemy_shot(from, Vector3(facing * cos(a), sin(a) + 0.05, 0.0).normalized(), 14, Color("#9b6bff"), 7.0, self)
 	else:
-		game.spawn_enemy_shot(from, Vector3(facing, 0.08, 0.0).normalized(), 12, Color("#bfe8ff"), 9.0)
+		game.spawn_enemy_shot(from, Vector3(facing, 0.08, 0.0).normalized(), 12, Color("#bfe8ff"), 9.0, self)
 
 
 func _floor_ahead() -> bool:
@@ -417,7 +417,7 @@ func _fly(delta: float, dx: float, dy: float) -> void:
 				state = "patrol"
 				attack_cd = 2.6
 				var from := global_position + Vector3(facing * 0.4, half.y, 0.2)
-				game.spawn_enemy_shot(from, (pp + Vector3(0, 1.0, 0) - from).normalized(), damage, Color("#9b6bff"), 6.0)
+				game.spawn_enemy_shot(from, (pp + Vector3(0, 1.0, 0) - from).normalized(), damage, Color("#9b6bff"), 6.0, self)
 		elif attack_cd <= 0.0 and stun <= 0.0 and _sees_player():
 			if randf() < 0.3:
 				state = "dive"
@@ -456,7 +456,7 @@ func _cast(delta: float, dx: float, dy: float) -> void:
 			attack_cd = 2.4
 			var from := Vector3(global_position.x + facing * 0.6, global_position.y + half.y + 0.2, 0.2)
 			var pp: Vector3 = game.player.global_position + Vector3(0, 1.05, 0)   # mira no peito: abaixar desvia
-			game.spawn_enemy_shot(from, (pp - from).normalized(), damage)
+			game.spawn_enemy_shot(from, (pp - from).normalized(), damage, Color("#ff6a2a"), 7.5, self)
 	elif attack_cd <= 0.0 and absf(dx) < 10.0 and absf(dy) < 5.0:
 		state = "windup"
 		state_t = 0.55
