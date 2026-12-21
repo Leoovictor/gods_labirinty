@@ -66,6 +66,12 @@ var build_root: Control
 var build_idx := 0
 var relic_cards: Array = []
 var build_title: Label
+var shop_open := false
+var shop_root: Control
+var shop_idx := 0
+var shop_cards: Array = []
+var shop_energy: Label
+var shop_talk: Label
 
 
 func _ready() -> void:
@@ -87,6 +93,15 @@ func _ready() -> void:
 		state.build = state.build.slice(0, 2)
 		_refresh()
 		_open_build()
+	if "--shoptest" in OS.get_cmdline_user_args():
+		# teste: energia de sobra, algumas compras e a loja aberta
+		state.energia = 700
+		for id in ["coracao", "coracao", "nectar", "fio", "bau", "nectar", "sandalias", "sandalias", "sandalias"]:
+			state.buy(id)
+		state.energia = 230
+		_refresh()
+		shop_idx = 2
+		_open_shop()
 
 
 func _px(frac: Vector2) -> Vector2:
@@ -145,7 +160,7 @@ func _build() -> void:
 	th.add_child(top_label)
 	lives_box = HBoxContainer.new()
 	th.add_child(lives_box)
-	for i in state.MAX_LIVES:
+	for i in state.max_lives():
 		var lt := Ui.pixel_rect(Art.tex("life_full"))
 		lt.custom_minimum_size = Vector2(34, 30)
 		lives_box.add_child(lt)
@@ -183,7 +198,7 @@ func _build() -> void:
 	hero_name = Ui.label(19, Ui.TURQUOISE, 5)
 	hv.add_child(hero_name)
 	var hk := Ui.label(13, Color(1, 0.95, 0.85, 0.7), 3)
-	hk.text = "Herói   ·   Tab · trocar   ·   B · relíquias"
+	hk.text = "Herói  ·  Tab · trocar  ·  B · relíquias  ·  L · loja"
 	hv.add_child(hk)
 
 	toast_label = Ui.label(20, Color("#ffd36b"), 8)
@@ -198,6 +213,7 @@ func _build() -> void:
 	add_child(banner)
 	_build_select()
 	_build_build()
+	_build_shop()
 
 
 func _refresh() -> void:
@@ -210,7 +226,11 @@ func _refresh() -> void:
 			b.texture = Art.tex("stage_badge_current")
 		else:
 			b.texture = Art.tex("stage_badge_locked")
-	top_label.text = "Deuses libertados %d/4   ·   Dracmas %d   ·   Vidas" % [state.rescued.size(), state.dracmas]
+	top_label.text = "Deuses libertados %d/4   ·   Energia %d   ·   Vidas" % [state.rescued.size(), state.energia]
+	while lives_box.get_child_count() < state.max_lives():   # Fio das Moiras: mais um coração
+		var lt := Ui.pixel_rect(Art.tex("life_full"))
+		lt.custom_minimum_size = Vector2(34, 30)
+		lives_box.add_child(lt)
 	for i in lives_box.get_child_count():
 		(lives_box.get_child(i) as TextureRect).texture = Art.tex("life_full" if i < state.lives else "life_empty")
 	var n: int = target_node
@@ -327,6 +347,9 @@ func _process(delta: float) -> void:
 	if build_open:
 		_process_build()
 		return
+	if shop_open:
+		_process_shop()
+		return
 	if auto:
 		_auto(delta)
 		return
@@ -344,6 +367,9 @@ func _process(delta: float) -> void:
 	elif Input.is_action_just_pressed("build"):
 		Som.play("ui_confirm")
 		_open_build()
+	elif Input.is_action_just_pressed("shop"):
+		Som.play("ui_confirm")
+		_open_shop()
 	elif Input.is_action_just_pressed("confirm"):
 		Som.play("ui_confirm")
 		_enter_phase()
@@ -619,6 +645,183 @@ func _process_build() -> void:
 		build_open = false
 		build_root.visible = false
 
+
+
+# ---------------------------------------------------------------- Loja do Oráculo (L)
+
+const SHOP_LINES := [
+	"A energia que você arranca das sombras não se perde. Troque-a aqui.",
+	"Cada vilão derrotado deixa um pouco de luz. Eu guardo o que ela compra.",
+	"Escolha com calma, viajante. O labirinto não perdoa pressa.",
+]
+
+
+func _build_shop() -> void:
+	shop_root = Control.new()
+	shop_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shop_root.visible = false
+	add_child(shop_root)
+	if ResourceLoader.exists("res://assets/shop_bg.png"):
+		var bg := Ui.pixel_rect(Art.tex("shop_bg"))
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		shop_root.add_child(bg)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.02, 0.07, 0.25 if ResourceLoader.exists("res://assets/shop_bg.png") else 0.9)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shop_root.add_child(dim)
+	shop_root.add_child(Ui.vignette(0.6))
+	var title := Ui.label(40, Ui.GOLD, 10)
+	title.text = "LOJA DO ORÁCULO"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Ui.place(title, 0.5, 0.0, -500, 22, 500, 76)
+	shop_root.add_child(title)
+	shop_talk = Ui.label(17, Ui.CREAM, 5)
+	shop_talk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Ui.place(shop_talk, 0.5, 0.0, -560, 236, 560, 262)
+	shop_root.add_child(shop_talk)
+	# energia na bolsa
+	var eb := Ui.panel(Color(Ui.NIGHT, 0.92), Ui.TURQUOISE, 3)
+	Ui.place(eb, 1.0, 0.0, -250, 22, -24, 74)
+	shop_root.add_child(eb)
+	var eh := HBoxContainer.new()
+	eh.alignment = BoxContainer.ALIGNMENT_CENTER
+	eh.add_theme_constant_override("separation", 8)
+	eb.add_child(eh)
+	var ei := Ui.pixel_rect(Art.tex("icon_energy") if ResourceLoader.exists("res://assets/icon_energy.png") else Art.tex("icon_bolt"))
+	ei.custom_minimum_size = Vector2(36, 36)
+	eh.add_child(ei)
+	shop_energy = Ui.label(26, Color("#9ff8f2"), 6)
+	eh.add_child(shop_energy)
+	var hint := Ui.label(17, Color(1, 0.95, 0.85, 0.85), 5)
+	hint.text = "Setas escolher   ·   Enter comprar   ·   Esc ou L voltar"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Ui.place(hint, 0.5, 1.0, -400, -34, 400, -8)
+	shop_root.add_child(hint)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 16)
+	Ui.place(grid, 0.5, 1.0, -592, -446, 592, -40)
+	shop_root.add_child(grid)
+	for id in Data.SHOP_ORDER:
+		var info: Dictionary = Data.SHOP[id]
+		var card := Ui.panel(Color(Ui.NIGHT, 0.94), Ui.BRONZE, 3)
+		card.custom_minimum_size = Vector2(284, 190)
+		card.pivot_offset = Vector2(142, 95)
+		grid.add_child(card)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 1)
+		card.add_child(v)
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 8)
+		v.add_child(top)
+		var icon := Ui.pixel_rect(Art.tex("shop_" + id) if ResourceLoader.exists("res://assets/shop_%s.png" % id) else Art.tex("icon_bolt"))
+		icon.custom_minimum_size = Vector2(64, 64)
+		top.add_child(icon)
+		var nm := Ui.label(19, Color(info["color"]), 6)
+		nm.text = info["name"]
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nm.custom_minimum_size = Vector2(180, 0)
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		nm.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		top.add_child(nm)
+		var ds := Ui.label(14, Ui.CREAM, 3)
+		ds.text = info["desc"]
+		ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ds.custom_minimum_size = Vector2(250, 40)
+		ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(ds)
+		var bot := HBoxContainer.new()
+		v.add_child(bot)
+		var lv := Ui.label(15, Ui.TURQUOISE, 4)
+		lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bot.add_child(lv)
+		var pr := Ui.label(18, Ui.GOLD, 5)
+		pr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		bot.add_child(pr)
+		shop_cards.append({"id": id, "card": card, "icon": icon, "level": lv, "price": pr})
+
+
+func _open_shop() -> void:
+	shop_open = true
+	shop_root.visible = true
+	shop_talk.text = "Oráculo: “%s”" % SHOP_LINES[randi() % SHOP_LINES.size()]
+	_update_shop()
+
+
+func _update_shop() -> void:
+	shop_energy.text = str(state.energia)
+	for i in shop_cards.size():
+		var c: Dictionary = shop_cards[i]
+		var id: String = c["id"]
+		var price: int = state.shop_price(id)
+		var card: PanelContainer = c["card"]
+		var sb: StyleBoxFlat = card.get_theme_stylebox("panel").duplicate()
+		sb.border_color = Ui.GOLD if i == shop_idx else Ui.BRONZE
+		sb.set_border_width_all(5 if i == shop_idx else 3)
+		card.add_theme_stylebox_override("panel", sb)
+		card.scale = Vector2.ONE * (1.04 if i == shop_idx else 0.97)
+		var costs: Array = Data.SHOP[id]["cost"]
+		var lvl := ""
+		match id:
+			"nectar":
+				lvl = "Bolsa %d/%d" % [state.potions, Data.MAX_POTIONS]
+			"bau":
+				lvl = "Relíquias: %d/%d" % [state.relics.size(), Data.RELIC_ORDER.size()]
+			_:
+				var l: int = state.shop_level(id)
+				lvl = "◆".repeat(l) + "◇".repeat(costs.size() - l) if costs.size() > 1 else ("COMPRADO" if l > 0 else "")
+		(c["level"] as Label).text = lvl
+		var pl: Label = c["price"]
+		if price < 0:
+			pl.text = "ESGOTADO"
+			pl.modulate = Color(0.6, 0.6, 0.7)
+		else:
+			pl.text = "⚡ %d" % price
+			pl.modulate = Color.WHITE if state.energia >= price else Color(1.0, 0.45, 0.45)
+		(c["icon"] as TextureRect).modulate = Color(1, 1, 1) if price >= 0 else Color(0.4, 0.4, 0.5)
+
+
+func _process_shop() -> void:
+	var n := shop_cards.size()
+	if Input.is_action_just_pressed("move_right"):
+		Som.play("ui_move")
+		shop_idx = (shop_idx + 1) % n
+		_update_shop()
+	elif Input.is_action_just_pressed("move_left"):
+		Som.play("ui_move")
+		shop_idx = (shop_idx + n - 1) % n
+		_update_shop()
+	elif Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("move_up"):
+		Som.play("ui_move")
+		shop_idx = (shop_idx + 4) % n
+		_update_shop()
+	elif Input.is_action_just_pressed("confirm"):
+		var id: String = shop_cards[shop_idx]["id"]
+		var res: String = state.buy(id)
+		if res == "soldout":
+			Som.play("ui_back")
+			_toast("Esgotado.")
+		elif res == "poor":
+			Som.play("ui_back")
+			_toast("Energia insuficiente: derrote vilões e feche portais para juntar mais.")
+		else:
+			Som.play("special_ready", -2.0)
+			var card: PanelContainer = shop_cards[shop_idx]["card"]
+			card.scale = Vector2.ONE * 1.12
+			create_tween().tween_property(card, "scale", Vector2.ONE * 1.04, 0.2)
+			if res.begins_with("relic:"):
+				var rid := res.substr(6)
+				_toast("O Baú revelou: %s! (B para equipar)" % Data.RELICS[rid]["name"])
+			else:
+				_toast("%s adquirido!" % Data.SHOP[id]["name"])
+			_refresh()
+		_update_shop()
+	elif Input.is_action_just_pressed("cancel") or Input.is_action_just_pressed("shop"):
+		Som.play("ui_back")
+		shop_open = false
+		shop_root.visible = false
 
 
 # ---------------------------------------------------------------- Pontos da estrada

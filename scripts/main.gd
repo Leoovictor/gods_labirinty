@@ -62,6 +62,7 @@ var waves: Array = []         # ondas de trovão (Oxê de Xangô)
 var altars: Array = []        # relíquias no cenário
 var breakables: Array = []    # vasos, ânforas e caixas que quebram com golpes
 var drops: Array = []
+var energy_orbs: Array = []   # orbes de energia voando até o herói
 var gate: Node3D               # portão da arena do Guardião (fecha atrás do herói)
 var gate_body: StaticBody3D
 var gate_closed := false
@@ -79,6 +80,9 @@ var mat_bronze: StandardMaterial3D
 func _ready() -> void:
 	Engine.time_scale = 1.0
 	state = get_node("/root/RunState")
+	if "--shopitems" in OS.get_cmdline_user_args():
+		state.potions = 2          # teste: itens da loja
+		state.shop = {"atena": 1, "centelha": 1, "forja": 2}
 	state.run_count += 1
 	Som.music("level")
 	rng.randomize()
@@ -592,6 +596,7 @@ func _process(delta: float) -> void:
 		combo = 0
 	_update_altars()
 	_update_drops(delta)
+	_update_energy(delta)
 	if can_interact() and Input.is_action_just_pressed("interact"):
 		_talk_to_god()
 	if tutorial:
@@ -747,15 +752,15 @@ func on_enemy_killed(e, reward: bool) -> void:
 		if e.kind == "portal":
 			hud.toast("Portal fechado! As ondas pararam.")
 			shake = maxf(shake, 0.8)
-		state.dracmas += gain
+		var c: Vector2 = e.center()
+		spawn_energy(Vector3(c.x, c.y, 0.3), gain)
 		add_score(int(Data.SCORE.get(e.kind, 80)) if e != boss else int(Data.SCORE["boss"]))
 		if player and not player.dead and state.has_relic("semente"):
 			player.hp = mini(player.max_hp, player.hp + 3)
 			Fx.damage_number(level_root, player.global_position + Vector3(0, 2.2, 0.6), "+3", Color("#7dffa8"), false)
 		if player and not player.dead:
 			player.add_special(30.0 if e == boss else (22.0 if e.kind == "portal" else 12.0))
-		var c: Vector2 = e.center()
-		Fx.damage_number(level_root, Vector3(c.x, c.y + 1.2, 0.6), "+%d dracmas" % gain, Color("#f4b537"))
+
 		# às vezes o vilão solta uma gota de cura (mais fácil quando a vida está baixa)
 		var low: bool = player != null and player.hp < player.max_hp * 0.4
 		if e.kind != "dummy" and rng.randf() < (0.3 if low else 0.14):
@@ -808,7 +813,7 @@ func on_player_died() -> void:
 	if alive:
 		get_tree().reload_current_scene()
 	else:
-		state.lives = state.MAX_LIVES
+		state.lives = state.max_lives()
 		state.run_count = 0
 		state.go_dialogue(Data.GAME_OVER, "res://map.tscn")
 
@@ -857,10 +862,10 @@ func _open_cage() -> void:
 	var jump := god_pivot.create_tween()
 	jump.tween_property(god_pivot, "position:y", 0.9, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	jump.tween_property(god_pivot, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	state.dracmas += 30
+	spawn_energy(god_pivot.global_position + Vector3(0, 1.0, 0.3), 30)
 	state.rescue(god_id)
 	var name: String = Data.NAMES[god_id]
-	hud.banner("%s LIBERTADO!" % name.to_upper(), "Presente: %s · +30 dracmas" % Data.GODS[god_id]["gift"])
+	hud.banner("%s LIBERTADO!" % name.to_upper(), "Presente: %s · +30 de energia" % Data.GODS[god_id]["gift"])
 	# Bônus de fim de fase: fase concluída + rapidez + vidas que sobraram.
 	var time_bonus := maxi(0, 3000 - int(phase_time) * 10)
 	var life_bonus: int = state.lives * Data.SCORE_LIFE
@@ -960,7 +965,7 @@ func _talk_to_god() -> void:
 	Fx.flash_light(level_root, god_pivot.global_position + Vector3(0, 1.2, 1.2), Color("#ffd36b"), 6.0, 6.0, 0.5)
 	await get_tree().create_timer(0.35).timeout
 	state.run_count = 0
-	state.lives = state.MAX_LIVES
+	state.lives = state.max_lives()
 	state.map_node = state.phase
 	var lines: Array = []
 	for l in Data.GODS[god_id]["thanks"]:
@@ -1571,7 +1576,9 @@ func _break(b: Dictionary) -> void:
 
 ## Gota que pula para fora e fica quicando no chão até o herói pegar.
 func spawn_drop(kind: String, at: Vector3) -> void:
-	var art: String = {"heal_small": "drop_heal_small", "heal_big": "drop_heal_big", "coins": "drop_coins"}[kind]
+	var art: String = {"heal_small": "drop_heal_small", "heal_big": "drop_heal_big", "coins": "drop_energy"}[kind]
+	if kind == "coins" and not ResourceLoader.exists("res://assets/drop_energy.png"):
+		art = "drop_coins"
 	if not ResourceLoader.exists("res://assets/%s.png" % art):
 		art = "pomegranate"
 	var root := Node3D.new()
@@ -1580,9 +1587,9 @@ func spawn_drop(kind: String, at: Vector3) -> void:
 	var spr := Art.sprite(Art.tex(art), 0.8 if kind == "heal_small" else 1.0, false)
 	spr.position.y = 0.0
 	root.add_child(spr)
-	if kind != "coins":
+	if true:
 		var l := OmniLight3D.new()
-		l.light_color = Color("#ff4d6d")
+		l.light_color = Color("#44e6de") if kind == "coins" else Color("#ff4d6d")
 		l.light_energy = 1.2
 		l.omni_range = 2.0
 		l.position = Vector3(0, 0, 0.6)
@@ -1626,10 +1633,7 @@ func _update_drops(delta: float) -> void:
 		if absf(pc.x - n.position.x) < 0.8 and absf(pc.y - n.position.y) < 1.0:
 			var kind: String = d["kind"]
 			if kind == "coins":
-				var g := rng.randi_range(4, 9)
-				state.dracmas += g
-				Som.play("coin", -3.0)
-				Fx.damage_number(level_root, n.position + Vector3(0, 0.6, 0.6), "+%d dracmas" % g, Color("#f4b537"), false)
+				spawn_energy(n.position + Vector3(0, 0.3, 0), rng.randi_range(4, 9))
 			else:
 				if player.hp >= player.max_hp:
 					continue          # vida cheia: a gota fica esperando
@@ -1641,6 +1645,60 @@ func _update_drops(delta: float) -> void:
 			n.queue_free()
 			drops.erase(d)
 
+
+
+# ================================================================ Energia divina
+
+## Solta `amount` de energia em orbes que se espalham e depois voam até o herói.
+func spawn_energy(at: Vector3, amount: int) -> void:
+	if amount <= 0:
+		return
+	var n := clampi(amount / 4, 1, 7)
+	var orb_tex: Texture2D = Art.tex("energy_orb") if ResourceLoader.exists("res://assets/energy_orb.png") else null
+	for i in n:
+		var v := amount / n + (1 if i < amount % n else 0)
+		var root := Node3D.new()
+		root.position = at
+		level_root.add_child(root)
+		if orb_tex:
+			var spr := Art.sprite(orb_tex, 0.55, false)
+			spr.position.y = 0.0
+			root.add_child(spr)
+		else:
+			var m := MeshInstance3D.new()
+			var sph := SphereMesh.new()
+			sph.radius = 0.09
+			sph.height = 0.18
+			m.mesh = sph
+			m.material_override = Fx.glow_mat(Color("#44e6de"), 4.0)
+			root.add_child(m)
+		var a := rng.randf_range(0.3, PI - 0.3)
+		energy_orbs.append({"node": root, "value": v, "t": 0.0,
+			"vel": Vector3(cos(a) * rng.randf_range(2.0, 4.0), sin(a) * rng.randf_range(3.0, 5.5), 0.0)})
+
+
+func _update_energy(delta: float) -> void:
+	for o in energy_orbs.duplicate():
+		var n: Node3D = o["node"]
+		o["t"] = float(o["t"]) + delta
+		var v: Vector3 = o["vel"]
+		if float(o["t"]) < 0.35 or player == null or player.dead:
+			v *= 1.0 - 4.0 * delta          # espalha e freia
+		else:
+			var to: Vector3 = player.global_position + Vector3(0, 1.0, 0.3) - n.position
+			if to.length() < 0.45:
+				state.energia += int(o["value"])
+				hud.energy_pulse()
+				Som.play("coin", -9.0, 0.08, 1.0 + minf(0.5, combo * 0.02))
+				Fx.burst(level_root, n.position, Color("#7ff8f0"), 4, 1.5, 0.2)
+				n.queue_free()
+				energy_orbs.erase(o)
+				continue
+			var speed := 6.0 + float(o["t"]) * 22.0
+			v = v.lerp(to.normalized() * speed, minf(1.0, 8.0 * delta))
+		o["vel"] = v
+		n.position += v * delta
+		n.scale = Vector3.ONE * (1.0 + 0.15 * sin(float(o["t"]) * 20.0))
 
 
 # ================================================================ Decoração do cenário

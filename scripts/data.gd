@@ -306,6 +306,22 @@ const RELICS := {
 	"corrente": {"name": "Raio em Cadeia", "desc": "O raio (K) salta para mais 2 vilões próximos.", "color": "#7ff8f0"},
 	"egide": {"name": "Égide", "desc": "Aparar (F) solta uma onda de choque que fere todos por perto.", "color": "#44e6de"},
 }
+## ---------------------------------------------------------------- LOJA DO ORÁCULO
+## Energia divina: cai dos vilões, portais e vasos. Gaste na loja do mapa (tecla L).
+## cost: preço de cada nível (o tamanho da lista é o nível máximo). "stock": item que se gasta (compra várias vezes).
+const SHOP := {
+	"nectar": {"name": "Ânfora de Néctar", "desc": "Cura metade da vida. Use na fase com R. Leve até 3.", "cost": [40], "stock": 3, "color": "#f4b537"},
+	"coracao": {"name": "Coração de Hera", "desc": "+15 de vida máxima para todos os heróis.", "cost": [80, 120, 170], "color": "#ff5a7a"},
+	"forja": {"name": "Forja de Hefesto", "desc": "Armas afiadas: +10% de dano em todos os golpes.", "cost": [90, 140, 190], "color": "#ff9a3c"},
+	"fio": {"name": "Fio das Moiras", "desc": "+1 vida (coração) em cada tentativa de fase.", "cost": [120, 200], "color": "#44e6de"},
+	"atena": {"name": "Bênção de Atena", "desc": "O primeiro golpe que você leva em cada fase é anulado.", "cost": [150], "color": "#9fc4ff"},
+	"centelha": {"name": "Centelha Guardada", "desc": "Cada fase começa com a barra de especial pela metade.", "cost": [120], "color": "#7ff8f0"},
+	"bau": {"name": "Baú do Oráculo", "desc": "Uma relíquia ainda não encontrada, escolhida pelo destino.", "cost": [160], "stock": 99, "color": "#b89cff"},
+	"sandalias": {"name": "Sandálias de Hermes", "desc": "+8% de velocidade de corrida.", "cost": [100, 160], "color": "#ffe36b"},
+}
+const SHOP_ORDER := ["nectar", "coracao", "forja", "fio", "atena", "centelha", "bau", "sandalias"]
+const MAX_POTIONS := 3
+
 ## Relíquias de cada fase (0 = treino). Cada uma aparece num altar até ser encontrada.
 const PHASE_RELICS := {0: ["martelo"], 1: ["oxe", "brasa"], 2: ["lanca", "semente"], 3: ["leque", "corrente"], 4: ["egide"]}
 

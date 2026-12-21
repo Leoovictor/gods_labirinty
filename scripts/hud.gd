@@ -1,5 +1,5 @@
 extends CanvasLayer
-## HUD: vida, dracmas, raio, barra do chefe, falas com retrato, faixas de título e vinheta.
+## HUD: vida, energia, ânforas, raio, barra do chefe, falas com retrato, faixas de título e vinheta.
 ## Paleta da identidade visual do jogo (índigo, bronze, ouro, turquesa, creme).
 
 const GOLD := Color("#f4b537")
@@ -19,7 +19,9 @@ const Data = preload("res://scripts/data.gd")
 
 var game
 var zeus_bar: Dictionary
-var dracma_label: Label
+var energy_label: Label
+var energy_box: HBoxContainer
+var potion_label: Label
 var bolt_label: Label
 var run_label: Label
 var boss_box: VBoxContainer
@@ -115,7 +117,7 @@ func _build() -> void:
 	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(vig)
 
-	# Canto superior esquerdo: Zeus, vida, dracmas, raio.
+	# Canto superior esquerdo: Zeus, vida, energia e ânforas de néctar.
 	var tl := VBoxContainer.new()
 	tl.position = Vector2(26, 20)
 	tl.add_theme_constant_override("separation", 4)
@@ -141,15 +143,35 @@ func _build() -> void:
 	lives_box = HBoxContainer.new()
 	lives_box.add_theme_constant_override("separation", 2)
 	tl.add_child(lives_box)
-	for i in game.state.MAX_LIVES:
+	for i in game.state.max_lives():
 		var lt := TextureRect.new()
 		lt.custom_minimum_size = Vector2(38, 34)
 		lt.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		lt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		lt.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		lives_box.add_child(lt)
-	dracma_label = _label(16, CREAM)
-	tl.add_child(dracma_label)
+	energy_box = HBoxContainer.new()
+	energy_box.add_theme_constant_override("separation", 6)
+	tl.add_child(energy_box)
+	var eic := TextureRect.new()
+	eic.custom_minimum_size = Vector2(28, 28)
+	eic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	eic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	eic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	eic.texture = Art.tex("icon_energy") if ResourceLoader.exists("res://assets/icon_energy.png") else Art.tex("icon_bolt")
+	energy_box.add_child(eic)
+	energy_label = _label(18, Color("#9ff8f2"))
+	energy_box.add_child(energy_label)
+	var pic := TextureRect.new()
+	pic.custom_minimum_size = Vector2(28, 28)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if ResourceLoader.exists("res://assets/shop_nectar.png"):
+		pic.texture = Art.tex("shop_nectar")
+	energy_box.add_child(pic)
+	potion_label = _label(16, CREAM)
+	energy_box.add_child(potion_label)
 
 	# Canto inferior direito: relíquias (build), raio e barra de especial.
 	var br := VBoxContainer.new()
@@ -453,7 +475,9 @@ func _process(delta: float) -> void:
 	var pl = game.player
 	var st = game.state
 	_set_bar(zeus_bar, float(pl.hp) / float(pl.max_hp), delta)
-	dracma_label.text = "Dracmas: %d" % st.dracmas
+	energy_label.text = str(st.energia)
+	potion_label.text = "×%d  (R)" % st.potions if st.potions > 0 else ""
+	(energy_box.get_child(2) as TextureRect).visible = st.potions > 0
 	_update_avatar(delta, pl)
 	_update_score(delta)
 	var sp: float = pl.special / pl.SPECIAL_MAX
@@ -704,3 +728,11 @@ func _art_rect(name: String) -> TextureRect:
 	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return t
+
+
+## Energia entrou na bolsa: o contador pulsa.
+func energy_pulse() -> void:
+	energy_box.pivot_offset = Vector2(14, 14)
+	energy_box.scale = Vector2(1.18, 1.18)
+	var tw := create_tween()
+	tw.tween_property(energy_box, "scale", Vector2.ONE, 0.18)

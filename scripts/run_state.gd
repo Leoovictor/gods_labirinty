@@ -5,10 +5,13 @@ extends Node
 const Data = preload("res://scripts/data.gd")
 const MAX_LIVES := 3
 ## Os testes automáticos (--autoplay) usam outro arquivo para não mexer no save de quem joga.
-var SAVE_PATH := "user://save_test.json" if "--autoplay" in OS.get_cmdline_user_args() else "user://save.json"
+## Qualquer flag de teste (--autoplay, --map, --shoptest...) usa o save de teste: o jogo de verdade nunca é tocado.
+var SAVE_PATH := "user://save_test.json" if not OS.get_cmdline_user_args().is_empty() else "user://save.json"
 
 # Progresso (salvo)
-var dracmas := 0
+var energia := 0                   # energia divina (moeda da loja do Oráculo)
+var shop := {}                     # nível de cada item comprado (Data.SHOP)
+var potions := 0                   # ânforas de néctar na bolsa
 var rescued: Array = []            # ids dos deuses libertados
 var unlocked_heroes: Array = ["zeus"]
 var hero := "zeus"
@@ -22,7 +25,7 @@ var build: Array = []              # relíquias equipadas (até Data.MAX_BUILD)
 var best_scores := {}              # recorde de pontos por fase ("1": 12345)
 
 # Sessão
-var lives := MAX_LIVES
+var lives := 3
 var phase := 1                     # fase em jogo (1..4)
 var map_node := 0                  # onde Zeus está no mapa (0 = portal do Olimpo)
 var run_count := 0                 # tentativas na fase atual
@@ -49,6 +52,9 @@ func _ready() -> void:
 	_add_action("skip", [KEY_ENTER, KEY_TAB], [JOY_BUTTON_BACK])
 	_add_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 	_add_action("leave", [KEY_M], [JOY_BUTTON_BACK])
+	_add_action("shop", [KEY_L], [JOY_BUTTON_LEFT_STICK])
+	_add_action("potion", [KEY_R], [JOY_BUTTON_LEFT_STICK])
+	lives = max_lives()
 
 
 func _add_action(action: String, keys: Array, buttons: Array, axis_dir := 0.0) -> void:
@@ -89,7 +95,65 @@ func hero_data() -> Dictionary:
 
 
 func max_hp() -> int:
-	return int(hero_data()["max_hp"]) + bonus_hp
+	return int(hero_data()["max_hp"]) + bonus_hp + 15 * shop_level("coracao")
+
+
+## Vidas por tentativa: 3 + Fio das Moiras.
+func max_lives() -> int:
+	return MAX_LIVES + shop_level("fio")
+
+
+# ---------------------------------------------------------------- Loja do Oráculo
+
+func shop_level(id: String) -> int:
+	return int(shop.get(id, 0))
+
+
+## Preço da próxima compra, ou -1 se esgotado.
+func shop_price(id: String) -> int:
+	var it: Dictionary = Data.SHOP[id]
+	var costs: Array = it["cost"]
+	if id == "nectar":
+		return costs[0] if potions < Data.MAX_POTIONS else -1
+	if id == "bau":
+		return costs[0] if not _missing_relics().is_empty() else -1
+	var lv := shop_level(id)
+	return costs[lv] if lv < costs.size() else -1
+
+
+func _missing_relics() -> Array:
+	var out: Array = []
+	for r in Data.RELIC_ORDER:
+		if not r in relics:
+			out.append(r)
+	return out
+
+
+## Compra: devolve "ok", "soldout", "poor" ou o id da relíquia do Baú ("relic:<id>").
+func buy(id: String) -> String:
+	var price := shop_price(id)
+	if price < 0:
+		return "soldout"
+	if energia < price:
+		return "poor"
+	energia -= price
+	var res := "ok"
+	match id:
+		"nectar":
+			potions += 1
+		"bau":
+			var miss := _missing_relics()
+			var rid: String = miss[randi() % miss.size()]
+			unlock_relic(rid)
+			res = "relic:" + rid
+		_:
+			shop[id] = shop_level(id) + 1
+			if id == "fio":
+				lives += 1
+	if "--autoplay" in OS.get_cmdline_user_args() or "--shoptest" in OS.get_cmdline_user_args():
+		print("COMPRA %s por %d · energia %d · %s" % [id, price, energia, res])
+	save_game()
+	return res
 
 
 ## Chamado quando Zeus liberta o deus da fase: aplica o presente e salva.
@@ -123,7 +187,9 @@ func lose_life() -> bool:
 
 
 func new_game() -> void:
-	dracmas = 0
+	energia = 0
+	shop = {}
+	potions = 0
 	rescued = []
 	unlocked_heroes = ["zeus"]
 	hero = "zeus"
@@ -134,7 +200,7 @@ func new_game() -> void:
 	relics = []
 	build = []
 	best_scores = {}
-	lives = MAX_LIVES
+	lives = max_lives()
 	map_node = 0
 	phase = 1
 	save_game()
@@ -149,7 +215,7 @@ func save_game() -> void:
 	if f == null:
 		return
 	f.store_string(JSON.stringify({
-		"dracmas": dracmas, "rescued": rescued, "unlocked_heroes": unlocked_heroes, "hero": hero,
+		"energia": energia, "shop": shop, "potions": potions, "rescued": rescued, "unlocked_heroes": unlocked_heroes, "hero": hero,
 		"bolt_unlocked": bolt_unlocked, "bonus_hp": bonus_hp, "special_rate": special_rate, "seen_intro": seen_intro, "tutorial_done": tutorial_done, "relics": relics, "build": build, "best_scores": best_scores,
 	}))
 
@@ -160,7 +226,9 @@ func load_game() -> void:
 	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
 	if typeof(d) != TYPE_DICTIONARY:
 		return
-	dracmas = int(d.get("dracmas", 0))
+	energia = int(d.get("energia", d.get("dracmas", 0)))   # saves antigos: dracmas viram energia
+	shop = d.get("shop", {})
+	potions = int(d.get("potions", 0))
 	rescued = d.get("rescued", [])
 	unlocked_heroes = d.get("unlocked_heroes", ["zeus"])
 	hero = d.get("hero", "zeus")
@@ -172,7 +240,7 @@ func load_game() -> void:
 	relics = d.get("relics", [])
 	build = d.get("build", [])
 	best_scores = d.get("best_scores", {})
-	lives = MAX_LIVES
+	lives = max_lives()
 	map_node = rescued.size()
 
 

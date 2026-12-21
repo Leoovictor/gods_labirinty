@@ -21,7 +21,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	Som.music("")
 	Som.play("game_over", 0.0, 0.0)
-	state.lives = state.MAX_LIVES
+	state.lives = state.max_lives()
 	state.run_count = 0
 	state.save_game()
 	var info: Dictionary = state.last_defeat

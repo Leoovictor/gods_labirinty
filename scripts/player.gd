@@ -55,6 +55,7 @@ var bolt_cd := 0.0
 var iframes := 0.0
 var hurt_t := 0.0
 var stagger_t := 0.0
+var aegis := 0                     # Bênção de Atena (loja): golpes anulados restantes nesta tentativa
 var dizzy_t := 0.0                 # atordoado por golpe do Guardião: estrelas girando sobre a cabeça
 var dizzy_fx_t := 0.0
 var anim_t := 0.0
@@ -121,6 +122,12 @@ func setup(g, pos: Vector3) -> void:
 	passive_kit = String(hero.get("passive_kit", hero_id))
 	special_kit = String(hero.get("special_kit", hero_id))
 	fx_color = Color(hero.get("fx", hero["color"]))
+	# itens da loja do Oráculo
+	run_speed *= 1.0 + 0.08 * game.state.shop_level("sandalias")
+	dmg_mult *= 1.0 + 0.10 * game.state.shop_level("forja")
+	aegis = game.state.shop_level("atena")
+	if game.state.shop_level("centelha") > 0:
+		special = SPECIAL_MAX * 0.5
 	max_hp = game.state.max_hp()
 	hp = max_hp
 	position = pos
@@ -244,6 +251,10 @@ func _physics_process(delta: float) -> void:
 		jump_buf = JUMP_BUFFER
 	else:
 		jump_buf -= delta
+
+	# --- Ânfora de néctar (R): cura metade da vida
+	if Input.is_action_just_pressed("potion"):
+		_drink()
 
 	# --- Especial (carrega acertando e derrotando vilões)
 	if charge_t > 0.0:
@@ -522,6 +533,15 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true, s
 		return
 	if iframes > 0.0:
 		return
+	if aegis > 0:
+		# Bênção de Atena: o escudo estoura e anula o golpe
+		aegis -= 1
+		iframes = 0.8
+		Som.play("parry", -2.0, 0.0, 0.8)
+		Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.4), Color("#9fc4ff"), 40, 5.0, 0.5)
+		Fx.flash_light(game.level_root, global_position + Vector3(0, 1.0, 1.0), Color("#9fc4ff"), 6.0, 5.0, 0.3)
+		Fx.damage_number(game.level_root, global_position + Vector3(0, 2.3, 0.6), "BÊNÇÃO DE ATENA!", Color("#cfe0ff"), true)
+		return
 	game.on_player_hurt()
 	since_hurt = 0.0
 	Som.play("hurt")
@@ -780,3 +800,23 @@ func _dash_cut() -> void:
 			dash_hit.append(e)
 			e.take_hit(int(10 * dmg_mult), float(facing), false, false)
 			game.spawn_slash(Vector3(ec.x, ec.y, 0.35), facing, 1, Color("#ffc07a"), 0.9)
+
+
+## Bebe uma ânfora de néctar (loja do Oráculo): cura 50% da vida máxima.
+func _drink() -> void:
+	if game.state.potions <= 0:
+		game.hud.toast("Sem ânforas de néctar. Compre na loja do Oráculo (L no mapa).")
+		return
+	if hp >= max_hp:
+		game.hud.toast("Vida cheia: guarde o néctar.")
+		return
+	game.state.potions -= 1
+	game.state.save_game()
+	var amount := int(max_hp * 0.5)
+	hp = mini(max_hp, hp + amount)
+	Som.play("heal")
+	Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.4), Color("#f4b537"), 30, 3.5, 0.6)
+	Fx.flash_light(game.level_root, global_position + Vector3(0, 1.0, 1.0), Color("#ffd36b"), 5.0, 5.0, 0.4)
+	Fx.damage_number(game.level_root, global_position + Vector3(0, 2.2, 0.6), "+%d" % amount, Color("#7dffa8"), true)
+	if "--autoplay" in OS.get_cmdline_user_args():
+		print("NECTAR bebido, vida ", hp)

@@ -102,7 +102,7 @@ func _think(delta: float) -> void:
 		return
 	if "--dashlog" in OS.get_cmdline_user_args() and pl.dash_t > 0.13:
 		print("DASH frame=%d ar=%s" % [Engine.get_frames_drawn(), pl.dash_air])
-	for a in ["move_left", "move_right", "attack", "dash", "bolt", "skip", "special", "interact", "parry", "move_down"]:
+	for a in ["move_left", "move_right", "attack", "dash", "bolt", "skip", "special", "interact", "parry", "move_down", "potion"]:
 		Input.action_release(a)
 	# Apara tiros que estão chegando (testa o parry e o reflexo).
 	for sh in game.enemy_shots:
@@ -187,6 +187,8 @@ func _think(delta: float) -> void:
 			and absf(b.global_position.x - p.x) < 5.0 and jump_hold <= 0.0:
 		Input.action_press("jump")     # pula a onda de choque do salto do Guardião
 		jump_hold = 0.5
+	if pl.hp < pl.max_hp * 0.4 and game.state.potions > 0:
+		Input.action_press("potion")
 	if nearest != null and best < 2.2:
 		var c2: Vector2 = nearest.center()
 		target_dir = signf(c2.x - p.x)
