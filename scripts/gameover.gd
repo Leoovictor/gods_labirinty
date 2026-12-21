@@ -19,6 +19,8 @@ var leaving := false
 func _ready() -> void:
 	state = get_node("/root/RunState")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	Som.music("")
+	Som.play("game_over", 0.0, 0.0)
 	state.lives = state.MAX_LIVES
 	state.run_count = 0
 	state.save_game()

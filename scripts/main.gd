@@ -80,6 +80,7 @@ func _ready() -> void:
 	Engine.time_scale = 1.0
 	state = get_node("/root/RunState")
 	state.run_count += 1
+	Som.music("level")
 	rng.randomize()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--seed="):
@@ -632,6 +633,8 @@ func _process(delta: float) -> void:
 		plea_played = true
 		_close_gate()
 		boss_visible = true
+		Som.music("boss", 0.6)
+		Som.play("boss_roar")
 		if boss != null and is_instance_valid(boss):
 			boss.aggro = true
 		hud.banner("GUARDIÃO DA SOMBRA", "Derrote-o para libertar %s" % Data.NAMES[god_id])
@@ -707,6 +710,7 @@ func spawn_slash(pos: Vector3, dir: int, step: int, color := Color(0, 0, 0, 0), 
 
 
 func spawn_bolt(pos: Vector3, dir: int) -> void:
+	Som.play("bolt", -3.0)
 	var n := Node3D.new()
 	n.position = pos
 	level_root.add_child(n)
@@ -767,6 +771,7 @@ func on_pit_fall() -> bool:
 		return true
 	var alive: bool = state.lose_life()
 	if alive:
+		Som.play("life_lost")
 		hud.banner("CAIU NO ABISMO", "-1 vida · Vidas restantes: %d" % state.lives)
 		hud.flash_lives()
 		return true
@@ -817,6 +822,7 @@ func _death_slowmo() -> void:
 func _game_over_sequence() -> void:
 	game_over = true
 	shake = 1.0
+	Som.music("", 1.5)
 	hud.banner("FIM DE JOGO", "Todas as vidas se foram")
 	state.last_defeat = {"hero": state.hero, "phase": state.phase, "score": score, "time": int(phase_time)}
 	await get_tree().create_timer(2.4, true, false, true).timeout
@@ -827,6 +833,9 @@ func _game_over_sequence() -> void:
 func _open_cage() -> void:
 	rescued = true
 	boss_visible = false
+	Som.music("", 0.8)
+	Som.play("cage_open")
+	Som.play("victory", -2.0, 0.0)
 	shake = 1.2
 	hitstop(0.3)
 	var center := god_pivot.global_position + Vector3(0, 1.1, 0)
@@ -1002,6 +1011,7 @@ func _strike_later(e, delay: float, dmg: int) -> void:
 
 
 func _strike(at: Vector3, e, dmg: int) -> void:
+	Som.play("thunder", -4.0, 0.15)
 	var bolt := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.22, 14.0, 0.22)
@@ -1127,12 +1137,14 @@ func spawn_from_portal(kind: String, pos: Vector3):
 
 
 func on_portal_opened(_portal) -> void:
+	Som.play("portal_open", -4.0)
 	if not portal_hint_shown:
 		portal_hint_shown = true
 		hud.toast("Um portal se abriu: vilões de outras mitologias atravessam! Destrua o portal.")
 
 
 func spawn_enemy_shot(from: Vector3, dir: Vector3, dmg: int, color := Color("#ff6a2a"), speed := 7.5, owner = null) -> void:
+	Som.play("enemy_shot", -6.0)
 	var n := Node3D.new()
 	n.position = from
 	level_root.add_child(n)
@@ -1216,6 +1228,7 @@ func _update_pickups() -> void:
 		var pc: Vector2 = player.center()
 		if absf(pc.x - n.position.x) < 0.7 and absf(pc.y - n.position.y) < 1.0 and player.hp < player.max_hp:
 			player.hp = mini(player.max_hp, player.hp + 25)
+			Som.play("heal")
 			Fx.damage_number(level_root, n.position + Vector3(0, 0.6, 0.6), "+25", Color("#7dffa8"), true)
 			Fx.burst(level_root, n.position, Color("#ff4d6d"), 20, 3.0, 0.5)
 			n.queue_free()
@@ -1430,6 +1443,7 @@ func _update_altars() -> void:
 			var rid: String = a["id"]
 			var info: Dictionary = Data.RELICS[rid]
 			var equipped: bool = state.unlock_relic(rid)
+			Som.play("relic")
 			altars.erase(a)
 			Fx.burst(level_root, n.position, Color(info["color"]), 60, 6.0, 0.8)
 			Fx.flash_light(level_root, n.position + Vector3(0, 0, 1.0), Color(info["color"]), 8.0, 7.0, 0.5)
@@ -1513,6 +1527,7 @@ func hit_breakables(cx: float, cy: float, rx: float, ry: float) -> bool:
 
 
 func _break(b: Dictionary) -> void:
+	Som.play("break", -2.0)
 	breakables.erase(b)
 	var spr: Sprite3D = b["sprite"]
 	var p: Vector3 = b["pos"]
@@ -1603,12 +1618,14 @@ func _update_drops(delta: float) -> void:
 			if kind == "coins":
 				var g := rng.randi_range(4, 9)
 				state.dracmas += g
+				Som.play("coin", -3.0)
 				Fx.damage_number(level_root, n.position + Vector3(0, 0.6, 0.6), "+%d dracmas" % g, Color("#f4b537"), false)
 			else:
 				if player.hp >= player.max_hp:
 					continue          # vida cheia: a gota fica esperando
 				var amount := 10 if kind == "heal_small" else 30
 				player.hp = mini(player.max_hp, player.hp + amount)
+				Som.play("heal")
 				Fx.damage_number(level_root, n.position + Vector3(0, 0.6, 0.6), "+%d" % amount, Color("#7dffa8"), true)
 				Fx.burst(level_root, n.position, Color("#ff6a8a"), 20, 3.0, 0.5)
 			n.queue_free()
@@ -1659,6 +1676,7 @@ func _make_decor(base: Vector3, z: float) -> void:
 ## Salto do Trovão (Xangô): estrondo no pulo duplo.
 func thunder_hop(p) -> void:
 	var at: Vector3 = p.global_position
+	Som.play("double_jump")
 	Fx.burst(level_root, at + Vector3(0, 0.2, 0.3), Color("#ff7a3d"), 26, 5.0, 0.4)
 	Fx.flash_light(level_root, at + Vector3(0, 0.4, 1.0), Color("#ffb070"), 4.0, 4.0, 0.2)
 	spawn_slash(at + Vector3(0, 0.1, 0.3), 1, 2, Color("#ff7a3d"), 1.1)
@@ -1748,6 +1766,7 @@ func _close_gate() -> void:
 	tw.tween_callback(func():
 		gate_body.collision_layer = 1
 		shake = maxf(shake, 1.0)
+		Som.play("gate")
 		hitstop(0.06)
 		Fx.dust(level_root, Vector3(gate.position.x, floor_y + 0.05, 0.6), 30, 6.0, Color("#bfb3a0"), 0.25)
 		Fx.burst(level_root, Vector3(gate.position.x, floor_y + 0.4, 0.6), Color("#9b6bff"), 30, 5.0, 0.5)
@@ -1897,6 +1916,7 @@ const PARRY_SHOT_RADIUS := 1.5
 
 ## O tiro passa a ser do herói: volta mais rápido mirando em quem atirou (ou pelo mesmo caminho) e muda de cor.
 func _reflect_shot(sh: Dictionary) -> void:
+	Som.play("reflect")
 	var n: Node3D = sh["node"]
 	var v: Vector3 = sh["vel"]
 	var spd := maxf(v.length() * 1.8, 11.0)
@@ -2014,6 +2034,7 @@ var corpses: Array = []
 ## Vilões derrotados ficam deitados no chão; acima do limite, o mais antigo some devagar.
 func register_corpse(e) -> void:
 	corpses.append(e)
+	Som.play("body_fall", -8.0)
 	if "--autoplay" in OS.get_cmdline_user_args():
 		print("CORPO %s frame=%d" % [e.kind, Engine.get_frames_drawn()])
 	while corpses.size() > MAX_CORPSES:

@@ -58,6 +58,7 @@ var build_title: Label
 
 func _ready() -> void:
 	state = get_node("/root/RunState")
+	Som.music("map")
 	auto = "--autoplay" in OS.get_cmdline_user_args()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	walk_frames = Art.frames("zeus_map_walk")
@@ -319,16 +320,22 @@ func _process(delta: float) -> void:
 	if not path.is_empty():
 		return
 	if Input.is_action_just_pressed("move_right") or Input.is_action_just_pressed("move_up"):
+		Som.play("ui_move")
 		_go(1)
 	elif Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("move_down"):
+		Som.play("ui_move")
 		_go(-1)
 	elif Input.is_action_just_pressed("heroes"):
+		Som.play("ui_confirm")
 		_open_select()
 	elif Input.is_action_just_pressed("build"):
+		Som.play("ui_confirm")
 		_open_build()
 	elif Input.is_action_just_pressed("confirm"):
+		Som.play("ui_confirm")
 		_enter_phase()
 	elif Input.is_action_just_pressed("cancel"):
+		Som.play("ui_back")
 		set_process(false)
 		Ui.fade_to(self, "res://title.tscn")
 
@@ -450,12 +457,15 @@ func _process_select() -> void:
 		var pic: TextureRect = c["pic"]
 		pic.texture = Art.tex("%s_%02d" % [Data.PORTRAITS[c["id"]], int(t * 5.0) % 4 + 1])
 	if Input.is_action_just_pressed("move_right"):
+		Som.play("ui_move")
 		select_idx = (select_idx + 1) % cards.size()
 		_update_cards()
 	elif Input.is_action_just_pressed("move_left"):
+		Som.play("ui_move")
 		select_idx = (select_idx + cards.size() - 1) % cards.size()
 		_update_cards()
 	elif Input.is_action_just_pressed("confirm"):
+		Som.play("ui_confirm")
 		var id: String = cards[select_idx]["id"]
 		if id in state.unlocked_heroes:
 			state.hero = id
@@ -467,6 +477,7 @@ func _process_select() -> void:
 		else:
 			_toast(String(Data.HEROES[id]["unlock"]))
 	elif Input.is_action_just_pressed("cancel") or Input.is_action_just_pressed("heroes"):
+		Som.play("ui_back")
 		select_open = false
 		select_root.visible = false
 
@@ -566,15 +577,19 @@ func _update_build() -> void:
 func _process_build() -> void:
 	var n := relic_cards.size()
 	if Input.is_action_just_pressed("move_right"):
+		Som.play("ui_move")
 		build_idx = (build_idx + 1) % n
 		_update_build()
 	elif Input.is_action_just_pressed("move_left"):
+		Som.play("ui_move")
 		build_idx = (build_idx + n - 1) % n
 		_update_build()
 	elif Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("move_up"):
+		Som.play("ui_move")
 		build_idx = (build_idx + 4) % n
 		_update_build()
 	elif Input.is_action_just_pressed("confirm"):
+		Som.play("ui_confirm")
 		var rid: String = relic_cards[build_idx]["id"]
 		match state.toggle_relic(rid):
 			"locked":
@@ -587,6 +602,7 @@ func _process_build() -> void:
 				_toast("%s guardada." % Data.RELICS[rid]["name"])
 		_update_build()
 	elif Input.is_action_just_pressed("cancel") or Input.is_action_just_pressed("build"):
+		Som.play("ui_back")
 		build_open = false
 		build_root.visible = false
 

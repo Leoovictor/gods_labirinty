@@ -37,6 +37,7 @@ var special_badge: TextureRect
 var lives_box: HBoxContainer
 var interact_label: Label
 var pause_box: PanelContainer
+var pause_label: Label
 var hint_box: PanelContainer
 var score_label: Label
 var avatar: TextureRect
@@ -277,13 +278,13 @@ func _build() -> void:
 	psb.set_corner_radius_all(6)
 	psb.set_content_margin_all(26)
 	pause_box.add_theme_stylebox_override("panel", psb)
-	_place(pause_box, 0.5, 0.5, -230, -90, 230, 90)
+	_place(pause_box, 0.5, 0.5, -250, -130, 250, 130)
 	pause_box.visible = false
 	add_child(pause_box)
-	var pl := _label(20, CREAM, 4)
-	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pl.text = "PAUSA\n\nEnter · continuar\nM · voltar ao mapa (perde a tentativa)"
-	pause_box.add_child(pl)
+	pause_label = _label(20, CREAM, 4)
+	pause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_box.add_child(pause_label)
+	_update_pause_text()
 
 	# Dica de comando do treino (Fase 0): grande e nítida no topo.
 	hint_box = PanelContainer.new()
@@ -424,6 +425,18 @@ func _process(delta: float) -> void:
 		return
 	var tree := get_tree()
 	if tree.paused:
+		var dv := 0.0
+		var kind := ""
+		if Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("move_right"):
+			kind = "music"
+			dv = 0.1 if Input.is_action_just_pressed("move_right") else -0.1
+		elif Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
+			kind = "sfx"
+			dv = 0.1 if Input.is_action_just_pressed("move_up") else -0.1
+		if kind != "":
+			Som.set_volume(kind, snappedf(float(Som.volume[kind]) + dv, 0.1))
+			Som.play("ui_move")
+			_update_pause_text()
 		if Input.is_action_just_pressed("pause") or Input.is_action_just_pressed("confirm"):
 			tree.paused = false
 			set_paused(false)
@@ -497,6 +510,18 @@ func _update_interact() -> void:
 
 func set_paused(on: bool) -> void:
 	pause_box.visible = on
+	_update_pause_text()
+
+
+func _bar10(v: float) -> String:
+	var n := int(round(v * 10.0))
+	return "■".repeat(n) + "□".repeat(10 - n)
+
+
+func _update_pause_text() -> void:
+	pause_label.text = "PAUSA\n\nMúsica  ← %s →  %d%%\nEfeitos  ↓ %s ↑  %d%%\n\nEnter · continuar\nM · voltar ao mapa (perde a tentativa)" % [
+		_bar10(Som.volume["music"]), int(round(Som.volume["music"] * 100.0)),
+		_bar10(Som.volume["sfx"]), int(round(Som.volume["sfx"] * 100.0))]
 
 
 func set_hint(text: String) -> void:

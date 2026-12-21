@@ -248,6 +248,7 @@ func _physics_process(delta: float) -> void:
 			facing = 1 if input_x > 0.0 else -1
 		dash_t = DASH_TIME
 		dash_cd = DASH_COOLDOWN
+		Som.play("dash")
 		dash_air = not is_on_floor()
 		if not is_on_floor():
 			air_dash_used = true
@@ -331,6 +332,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = JUMP_VELOCITY
 		jump_buf = 0.0
 		coyote_t = 0.0
+		Som.play("jump", -4.0)
 		squash = Vector2(-0.2, 0.25)
 		# poeira ao sair do chão + faíscas da cor do herói
 		Fx.dust(game.level_root, global_position + Vector3(0, 0.08, 0.3), 10, 3.2, Color("#d9c7a0"), 0.25)
@@ -379,6 +381,7 @@ func _physics_process(delta: float) -> void:
 		# poeira ao cair: mais forte quanto maior a queda
 		var k := clampf((-fall_speed - 3.0) / 18.0, 0.0, 1.0)
 		squash = Vector2(0.12 + 0.15 * k, -0.1 - 0.14 * k)
+		Som.play("land", -10.0 + 8.0 * k)
 		Fx.dust(game.level_root, global_position + Vector3(0, 0.06, 0.3), int(8 + 18 * k), 2.5 + 4.0 * k, Color("#d9c7a0"), 0.2)
 		if k > 0.55:
 			Fx.burst(game.level_root, global_position + Vector3(0, 0.1, 0.3), Color("#fff1c8"), 10, 3.0, 0.3)
@@ -399,6 +402,7 @@ func _start_attack(step: int, input_x: float) -> void:
 		facing = 1 if input_x > 0.0 else -1
 	velocity.x = facing * (3.5 if step < 2 else 7.0)
 	squash = Vector2(0.12, -0.06)
+	Som.play("swing%d" % (step + 1), -2.0, 0.08, 0.85 if hero_id == "ogum" or hero_id == "xango" else 1.0)
 
 
 func _do_hit() -> void:
@@ -441,6 +445,7 @@ func add_special(amount: float) -> void:
 	special = minf(SPECIAL_MAX, special + amount * float(game.state.special_rate))
 	if special >= SPECIAL_MAX and not special_ready_shown:
 		special_ready_shown = true
+		Som.play("special_ready")
 		game.hud.toast("ESPECIAL PRONTO! Aperte Q: %s" % hero["special"])
 		Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.3), hero_color, 30, 4.0, 0.6)
 
@@ -449,6 +454,7 @@ func _do_special() -> void:
 	special = 0.0
 	special_ready_shown = false
 	special_anim_t = SPECIAL_ANIM
+	Som.play("special")
 	iframes = maxf(iframes, 0.6)
 	attack_step = -1
 	game.hud.banner(String(hero["special"]).to_upper(), "")
@@ -502,6 +508,7 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true) -
 		return
 	game.on_player_hurt()
 	since_hurt = 0.0
+	Som.play("hurt")
 	if hero_id == "ogum":
 		amount = maxi(1, int(round(amount * 0.75)))     # Pele de Ferro
 	hp = maxi(0, hp - amount)
@@ -526,6 +533,7 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true) -
 
 ## Morte: o herói explode nos pixels do próprio sprite.
 func explode() -> void:
+	Som.play("player_die")
 	Fx.pixel_explode(game.level_root, sprite, facing < 0)
 	Fx.flash_light(game.level_root, global_position + Vector3(0, 1.0, 1.0), hero_color, 6.0, 6.0, 0.4)
 	pivot.visible = false
@@ -538,6 +546,7 @@ func _pit_fall() -> void:
 	if dead or game.game_over:
 		return
 	velocity = Vector3.ZERO
+	Som.play("fall_pit")
 	if not game.on_pit_fall():
 		dead = true
 		visible = false
@@ -686,6 +695,7 @@ func parry_success(source, from_x: float) -> void:
 	parry_t = 0.0
 	parry_cd = 0.0          # aparar em sequência é permitido
 	parry_pose_t = 0.3
+	Som.play("parry")
 	iframes = maxf(iframes, 0.35)
 	if absf(from_x - global_position.x) > 0.05:
 		facing = 1 if from_x > global_position.x else -1
@@ -702,6 +712,7 @@ func _start_slam() -> void:
 func _slam_land() -> void:
 	slam = false
 	slam_pose_t = 0.35
+	Som.play("hit_heavy")
 	iframes = maxf(iframes, 0.2)
 	game.slam_impact(global_position, int(24 * dmg_mult))
 

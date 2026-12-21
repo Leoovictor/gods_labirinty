@@ -19,6 +19,7 @@ var busy := false
 
 func _ready() -> void:
 	state = get_node("/root/RunState")
+	Som.music("title")
 	var args := OS.get_cmdline_user_args()
 	if "--level" in args:
 		for a in args:
@@ -133,12 +134,15 @@ func _process(delta: float) -> void:
 	if busy:
 		return
 	if Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("move_right"):
+		Som.play("ui_move")
 		idx = (idx + 1) % options.size()
 		_update_menu()
 	elif Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_left"):
+		Som.play("ui_move")
 		idx = (idx + options.size() - 1) % options.size()
 		_update_menu()
 	elif Input.is_action_just_pressed("confirm"):
+		Som.play("ui_confirm")
 		_choose(options[idx]["id"])
 
 

@@ -510,6 +510,7 @@ func take_hit(dmg: int, dir: float, heavy: bool, crit: bool, soft := false) -> v
 	var c := center()
 	var num_color := Color("#ff8fb1") if crit else Color(1, 1, 1)
 	Fx.damage_number(game.level_root, Vector3(c.x, c.y + half.y + 0.2, 0.6), str(dmg), num_color, crit or heavy)
+	Som.play("crit" if crit else ("hit_heavy" if heavy else "hit"), -1.0 if heavy else -3.0)
 	Fx.burst(game.level_root, Vector3(c.x, c.y, 0.3), num_color if crit else Color("#ffd36b"), 22 if heavy else 12, 5.0, 0.35)
 	if soft:
 		_update_bar()
@@ -574,6 +575,7 @@ func _die(_dir: float, reward: bool) -> void:
 	collision_layer = 0
 	collision_mask = 0
 	bar_root.visible = false
+	Som.play("portal_close" if kind == "portal" else "enemy_die", 0.0 if kind == "portal" or kind == "boss" else -4.0, 0.1, 0.7 if kind == "boss" else 1.0)
 	game.on_enemy_killed(self, reward)
 	var c := center()
 	var big := kind == "boss" or kind == "portal"

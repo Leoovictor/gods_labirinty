@@ -155,7 +155,10 @@ func _process(delta: float) -> void:
 				frame = "blink"
 			pic.texture = Art.tex("%s_%s" % [base, frame])
 	var total := maxf(1.0, float(text_label.text.length()))
+	var before := text_label.visible_characters
 	text_label.visible_ratio = minf(1.0, text_label.visible_ratio + delta * 45.0 / total)
+	if text_label.visible_characters / 3 != before / 3 and text_label.visible_ratio < 1.0:
+		Som.play("text", -14.0, 0.12)        # "voz" das letras aparecendo
 	arrow.visible = text_label.visible_ratio >= 1.0 and fmod(t, 0.8) < 0.5
 	if auto:
 		auto_t += delta
@@ -165,6 +168,7 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("skip") and Input.is_key_pressed(KEY_TAB):
 		_finish()
 	elif Input.is_action_just_pressed("confirm") or Input.is_action_just_pressed("attack"):
+		Som.play("text", -4.0, 0.0)
 		if text_label.visible_ratio < 1.0:
 			text_label.visible_ratio = 1.0
 		else:
