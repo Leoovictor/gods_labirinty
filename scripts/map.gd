@@ -11,7 +11,9 @@ const NODES := [Vector2(0.138, 0.893), Vector2(0.60, 0.84), Vector2(0.598, 0.51)
 ## Curvas da estrada entre o nó i e o i+1.
 const ROAD := [
 	[Vector2(0.287, 0.84), Vector2(0.49, 0.85)],
-	[Vector2(0.497, 0.81), Vector2(0.36, 0.69), Vector2(0.38, 0.55), Vector2(0.49, 0.50)],
+	# 1 → 2: volta pela estrada de baixo até a bifurcação e sobe pela trilha até a forja (não corta o labirinto)
+	[Vector2(0.52, 0.85), Vector2(0.40, 0.845), Vector2(0.305, 0.815), Vector2(0.315, 0.75), Vector2(0.35, 0.70),
+	 Vector2(0.365, 0.64), Vector2(0.375, 0.585), Vector2(0.41, 0.535), Vector2(0.46, 0.51)],
 	[Vector2(0.62, 0.36), Vector2(0.70, 0.30)],
 	[Vector2(0.78, 0.21)],
 ]
@@ -28,6 +30,8 @@ var walk_frames: Array
 var idle_frames: Array
 var path: Array = []
 var target_node := 0
+var trail: Control             # pontinhos marcando a estrada entre as fases
+var trail_dots: Array = []     # [posição, segmento, fração no segmento]
 var facing := 1.0
 var badges: Array = []
 var info_title: Label
@@ -103,6 +107,14 @@ func _build() -> void:
 		b.add_child(num)
 		badges.append(b)
 
+	trail = Control.new()
+	trail.set_anchors_preset(Control.PRESET_FULL_RECT)
+	trail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	trail.draw.connect(_draw_trail)
+	add_child(trail)
+	move_child(trail, badges[0].get_index())      # pontos ficam embaixo dos medalhões
+	_build_trail()
+
 	walker = Ui.pixel_rect(idle_frames[0])
 	walker.size = Vector2(120, 120)
 	walker.pivot_offset = Vector2(60, 110)
@@ -124,40 +136,45 @@ func _build() -> void:
 		lt.custom_minimum_size = Vector2(34, 30)
 		lives_box.add_child(lt)
 
-	# Painel de baixo: fase escolhida + herói.
+	# Cartão da fase no canto inferior direito (rio e aldeia): não cobre a estrada nem as fases.
 	var info := Ui.panel(Color(Ui.NIGHT, 0.93), Ui.BRONZE)
-	Ui.place(info, 0.5, 1.0, -600, -128, 600, -16)
+	Ui.place(info, 1.0, 1.0, -452, -212, -16, -16)
 	add_child(info)
-	var ih := HBoxContainer.new()
-	ih.add_theme_constant_override("separation", 18)
-	info.add_child(ih)
 	var iv := VBoxContainer.new()
-	iv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ih.add_child(iv)
-	info_title = Ui.label(26, Ui.GOLD, 8)
+	iv.add_theme_constant_override("separation", 3)
+	info.add_child(iv)
+	info_title = Ui.label(22, Ui.GOLD, 7)
 	iv.add_child(info_title)
-	info_god = Ui.label(18, Ui.CREAM, 4)
+	info_god = Ui.label(15, Ui.CREAM, 4)
+	info_god.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_god.custom_minimum_size = Vector2(390, 0)
 	iv.add_child(info_god)
-	info_hint = Ui.label(15, Color(1, 0.95, 0.85, 0.75), 4)
+	info_hint = Ui.label(13, Color(1, 0.95, 0.85, 0.75), 3)
+	info_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	iv.add_child(info_hint)
+	var sep := ColorRect.new()
+	sep.color = Color(Ui.BRONZE, 0.6)
+	sep.custom_minimum_size = Vector2(0, 2)
+	iv.add_child(sep)
+	var ih := HBoxContainer.new()
+	ih.add_theme_constant_override("separation", 12)
+	iv.add_child(ih)
 	hero_pic = Ui.pixel_rect(null)
-	hero_pic.custom_minimum_size = Vector2(84, 84)
+	hero_pic.custom_minimum_size = Vector2(52, 52)
 	ih.add_child(hero_pic)
 	var hv := VBoxContainer.new()
 	hv.alignment = BoxContainer.ALIGNMENT_CENTER
+	hv.add_theme_constant_override("separation", 0)
 	ih.add_child(hv)
-	var hl := Ui.label(14, Color(1, 0.95, 0.85, 0.7), 3)
-	hl.text = "Herói"
-	hv.add_child(hl)
-	hero_name = Ui.label(22, Ui.TURQUOISE, 6)
+	hero_name = Ui.label(19, Ui.TURQUOISE, 5)
 	hv.add_child(hero_name)
-	var hk := Ui.label(14, Color(1, 0.95, 0.85, 0.7), 3)
-	hk.text = "Tab · trocar   ·   B · relíquias"
+	var hk := Ui.label(13, Color(1, 0.95, 0.85, 0.7), 3)
+	hk.text = "Herói   ·   Tab · trocar   ·   B · relíquias"
 	hv.add_child(hk)
 
 	toast_label = Ui.label(20, Color("#ffd36b"), 8)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	Ui.place(toast_label, 0.5, 1.0, -500, -176, 500, -146)
+	Ui.place(toast_label, 0.5, 0.0, -500, 150, 500, 180)
 	toast_label.modulate.a = 0.0
 	add_child(toast_label)
 	banner = Ui.label(46, Ui.GOLD, 12)
@@ -186,18 +203,18 @@ func _refresh() -> void:
 	if n == 0:
 		info_title.text = "Fase 0 · Treino na Encruzilhada"
 		info_god.text = "Aos pés do grande iroko, onde Zeus chegou. O Oráculo ensina os comandos%s." % (" (concluído)" if state.tutorial_done else "")
-		info_hint.text = "Enter · treinar   ·   → seguir pela estrada   ·   Esc · tela inicial"
+		info_hint.text = "Enter · treinar   ·   → seguir   ·   Esc · tela inicial"
 	else:
 		var ph: Dictionary = Data.PHASES[n - 1]
 		var god: String = ph["god"]
 		info_title.text = "Fase %d · %s" % [n, ph["name"]]
 		if state.phase_done(n):
 			info_god.text = "%s está livre. Presente: %s" % [Data.NAMES[god], Data.GODS[god]["gift"]]
-			info_god.text += "   ·   Recorde: %d pontos" % state.best_score(n)
-			info_hint.text = "Enter · jogar de novo   ·   ←/→ andar   ·   Esc · tela inicial"
+			info_god.text += "\nRecorde: %d pontos" % state.best_score(n)
+			info_hint.text = "Enter · jogar de novo  ·  ←/→ andar  ·  Esc · tela inicial"
 		else:
 			info_god.text = "%s, %s, está preso aqui." % [Data.NAMES[god], Data.GODS[god]["title"]]
-			info_hint.text = "Enter · entrar na fase   ·   ←/→ andar   ·   Esc · tela inicial"
+			info_hint.text = "Enter · entrar na fase  ·  ←/→ andar  ·  Esc · tela inicial"
 	hero_name.text = Data.HEROES[state.hero]["name"]
 
 
@@ -287,6 +304,7 @@ func _process(delta: float) -> void:
 		var b: TextureRect = badges[i]
 		var cur: bool = state.phase_unlocked(i) and not state.phase_done(i)
 		b.scale = Vector2.ONE * (1.0 + (0.08 * sin(t * 5.0) if cur else 0.0))
+	trail.queue_redraw()
 	hero_pic.texture = Art.tex("%s_%02d" % [Data.PORTRAITS[state.hero], int(t * 5.0) % 4 + 1])
 
 	if select_open:
@@ -571,3 +589,64 @@ func _process_build() -> void:
 	elif Input.is_action_just_pressed("cancel") or Input.is_action_just_pressed("build"):
 		build_open = false
 		build_root.visible = false
+
+
+
+# ---------------------------------------------------------------- Pontos da estrada
+
+const DOT_GAP := 24.0
+
+
+## Distribui pontos a cada DOT_GAP px ao longo da mesma linha que Zeus percorre (nó → curvas → nó).
+func _build_trail() -> void:
+	trail_dots.clear()
+	for seg in ROAD.size():
+		var pts: Array = [_node_pos(seg)]
+		for p in ROAD[seg]:
+			pts.append(_px(p))
+		pts.append(_node_pos(seg + 1))
+		var total := 0.0
+		for k in range(1, pts.size()):
+			total += (pts[k] as Vector2).distance_to(pts[k - 1])
+		var n := maxi(2, int(total / DOT_GAP))
+		for j in range(1, n):          # sem os pontos em cima dos medalhões
+			var want := total * j / n
+			var acc := 0.0
+			for k in range(1, pts.size()):
+				var a: Vector2 = pts[k - 1]
+				var b: Vector2 = pts[k]
+				var l := a.distance_to(b)
+				if acc + l >= want:
+					var at := a.lerp(b, (want - acc) / l)
+					var dup := false
+					for o in trail_dots:          # trecho de estrada compartilhado: não repete os pontos
+						if (o[0] as Vector2).distance_to(at) < DOT_GAP * 0.6:
+							dup = true
+							break
+					if not dup:
+						trail_dots.append([at, seg, float(j) / n])
+					break
+				acc += l
+
+
+func _draw_trail() -> void:
+	for d in trail_dots:
+		var pos: Vector2 = d[0]
+		var seg: int = d[1]
+		var f: float = d[2]
+		var open: bool = state.phase_unlocked(seg + 1)
+		var walked: bool = state.phase_done(seg + 1)       # a fase no fim deste trecho já foi vencida
+		var col: Color
+		var r := 4.0
+		if not open:
+			col = Color(0.55, 0.55, 0.65, 0.55)          # caminho trancado: pedrinhas apagadas
+			r = 3.0
+		elif walked:
+			col = Color("#e7d4ac")                        # já percorrido
+		else:
+			# próximo caminho: dourado com um brilho que corre em direção à fase
+			var wave := 0.5 + 0.5 * sin(t * 5.0 - f * 9.0)
+			col = Color("#f4b537").lerp(Color("#fff6c8"), wave)
+			r = 4.0 + 1.2 * wave
+		trail.draw_circle(pos + Vector2(0, 1.5), r + 2.5, Color(0.04, 0.03, 0.1, 0.75 if open else 0.35))
+		trail.draw_circle(pos, r, col)

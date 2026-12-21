@@ -26,6 +26,19 @@ func _ready() -> void:
 				state.phase = clampi(int(a.substr(8)), 0, 4)
 		get_tree().change_scene_to_file.call_deferred("res://main.tscn")
 		return
+	if "--map" in args:
+		# teste: abre o mapa com N deuses libertados (--rescued=N), sem mexer no save
+		var n := 0
+		for a in args:
+			if a.begins_with("--rescued="):
+				n = clampi(int(a.substr(10)), 0, 4)
+		state.tutorial_done = true
+		state.rescued = []
+		for i in n:
+			state.rescued.append(Data.PHASES[i]["god"])
+		state.map_node = mini(n + 1, 4)
+		get_tree().change_scene_to_file.call_deferred("res://map.tscn")
+		return
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build()
 
