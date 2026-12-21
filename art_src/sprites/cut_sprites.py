@@ -35,13 +35,18 @@ def cells_of(img, rows, cols):
     return [[img.crop((int(c * cw), int(r * ch), int((c + 1) * cw), int((r + 1) * ch))) for c in range(cols)] for r in range(rows)], cw
 
 
-def cut_grid(sheet, rows, target=30, ref_row=0, colors=24):
-    """rows: lista de (nome base, tela (w, h)). A altura da linha ref_row vira `target` px; todas usam a mesma escala."""
+def cut_grid(sheet, rows, target=30, ref_row=0, colors=24, grid_rows=4, ref_cell=None):
+    """rows: lista de (nome base, tela (w, h)). A altura da linha ref_row vira `target` px; todas usam a mesma escala.
+    ref_cell=(linha, coluna): usa a altura desse quadro (ex.: o herói de volta à postura) em vez da linha toda."""
     path = os.path.join(HERE, sheet + '.png')
     if not os.path.exists(path):
         print('falta', sheet); return
-    cells, cw = cells_of(keyed(path), 4, 4)
-    ref_h = max(cell.getbbox()[3] - cell.getbbox()[1] for cell in cells[ref_row] if cell.getbbox())
+    cells, cw = cells_of(keyed(path), grid_rows, 4)
+    if ref_cell:
+        b = cells[ref_cell[0]][ref_cell[1]].getbbox()
+        ref_h = b[3] - b[1]
+    else:
+        ref_h = max(cell.getbbox()[3] - cell.getbbox()[1] for cell in cells[ref_row] if cell.getbbox())
     scale = target / ref_h
     for r, row in enumerate(rows):
         base, canvas = row[0], row[1]
@@ -143,6 +148,7 @@ def cut_talk(sheet, base, height=128):
 if __name__ == '__main__':
     only = set(sys.argv[1:])
     BIG = (96, 64)
+    ATTACK_H = {}          # altura do herói em postura no quadro de referência (ajuste fino por herói)
     for hero in ('zeus', 'xango', 'ogum'):
         if not only or hero in only:
             cut_grid(f'{hero}_moves_sheet', [(f'{hero}_pf_walk', (64, 48)), (f'{hero}_pf_dashhurt', (64, 48)),
@@ -156,6 +162,11 @@ if __name__ == '__main__':
             # abaixar / golpe baixo / parry / mergulho; a linha do parry (em pé) define a escala
             cut_grid(f'{hero}_combat_sheet', [(f'{hero}_pf_crouch', (64, 48), 0.8), (f'{hero}_pf_low', BIG, 0.85),
                                               (f'{hero}_pf_parry', BIG), (f'{hero}_pf_slam', BIG)], ref_row=2)
+    for hero in ('zeus', 'xango', 'ogum', 'iansa', 'oxala'):
+        if (not only or hero in only or 'attack' in only) and os.path.exists(os.path.join(HERE, f'{hero}_attack_sheet.png')):
+            # combo próprio de cada herói: 3 golpes x 4 quadros; o último quadro do 1º golpe (de volta à postura) dá a escala
+            cut_grid(f'{hero}_attack_sheet', [(f'{hero}_pf_hit1', BIG), (f'{hero}_pf_hit2', BIG), (f'{hero}_pf_hit3', BIG)],
+                     target=ATTACK_H.get(hero, 29), grid_rows=3, ref_cell=(0, 3))
     for who in ('zeus', 'xango', 'ogum', 'iansa', 'oxala'):
         if not only or who in only:
             cut_talk(f'{who}_talk_sheet', f'{who}_portrait')

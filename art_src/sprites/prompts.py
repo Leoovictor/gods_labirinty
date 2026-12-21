@@ -132,3 +132,33 @@ SHEETS.append(dict(name="zeus_dash_sheet", aspect="16:9", ref="refs/zeus_platfor
     "Row 2: Zeus riding on top of a small dark-grey storm cloud with turquoise lightning flickering inside it, crouched and "
     "leaning forward, hair blown back, wisps of cloud trailing behind; 4 frames of a looping animation. "
     "Same costume, colours and proportions in all 8 frames. " + KEY))
+
+# ---- Combo de 3 golpes próprio de cada herói (um pedido por herói). cut_sprites.py → <heroi>_pf_hit1/hit2/hit3_01..04.
+ATTACKS = {
+    "zeus": ("a quick diagonal downward slash from the shoulder with the lightning blade, a thin turquoise arc",
+             "a backhand rising slash upward, the lightning blade leaving a turquoise crescent",
+             "a big overhead smash: the lightning blade raised high, brought down in front, a burst of turquoise lightning on the ground"),
+    "xango": ("a heavy horizontal chop with the double-headed copper axe, an orange arc",
+              "an upward uppercut swing of the axe, sparks flying",
+              "a two-handed spinning overhead chop, the copper axe hitting the ground with a ring of orange fire and thunder"),
+    "ogum": ("a fast straight forward thrust of the iron sword, a white streak",
+             "a wide horizontal cut of the iron sword at chest height",
+             "a full spinning sweep of the iron sword, the blade leaving a complete white and blue circle around him"),
+    "iansa": ("a quick slash of the copper sword followed by a ribbon of wind",
+              "a spinning kick with a swirl of wind around the leg, the sword held back",
+              "a whirlwind spin slash: she spins in place, a small tornado of wind and copper sparks around her"),
+    "oxala": ("a forward jab of the silver staff, a small white light at its tip",
+              "an overhead arc swing of the silver staff, a white crescent of light",
+              "the silver staff slammed down into the ground, releasing a wave of pure white light on both sides"),
+}
+for hero, (h1, h2, h3) in ATTACKS.items():
+    h = COMBAT_DESC[hero]
+    ref = f"refs/{hero}_platform_sheet.png" if hero in ("zeus", "xango", "ogum") else f"{hero}_platform_sheet.png"
+    SHEETS.append(dict(name=f"{hero}_attack_sheet", aspect="1:1", ref=ref, prompt=STYLE +
+        f"Create MORE animation frames for an existing side-view action sprite sheet of {h['desc']}, {SMALL}" +
+        GRID.replace("4 rows", "3 rows") +
+        f"Every frame in side view FACING RIGHT, holding {h['weapon']}. This is his/her own unique 3-hit melee combo, "
+        "4 frames per hit: 1) wind-up, 2) the strike at full extension with the effect, 3) follow-through, 4) recovering to stance. "
+        f"Row 1, first hit: {h1}. Row 2, second hit: {h2}. Row 3, third and strongest hit: {h3}. "
+        "Feet on the same baseline in every frame, the standing frames the same height as the attached sheet. "
+        "Same costume, colours and proportions in all 12 frames. " + KEY))
