@@ -2002,3 +2002,23 @@ func _build_curve_corners() -> void:
 		arrow.rotation.z = -dir * PI * 0.5
 		arrow.position = Vector3(mid, 4.2, -3.0)
 		level_root.add_child(arrow)
+
+
+
+# ================================================================ Corpos dos vilões
+
+const MAX_CORPSES := 16
+var corpses: Array = []
+
+
+## Vilões derrotados ficam deitados no chão; acima do limite, o mais antigo some devagar.
+func register_corpse(e) -> void:
+	corpses.append(e)
+	if "--autoplay" in OS.get_cmdline_user_args():
+		print("CORPO %s frame=%d" % [e.kind, Engine.get_frames_drawn()])
+	while corpses.size() > MAX_CORPSES:
+		var old = corpses.pop_front()
+		if is_instance_valid(old):
+			var tw: Tween = old.create_tween()
+			tw.tween_property(old.sprite, "modulate:a", 0.0, 1.2)
+			tw.tween_callback(old.queue_free)

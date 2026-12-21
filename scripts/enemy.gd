@@ -50,6 +50,9 @@ var wave_t := 1.5
 var spawned: Array = []
 
 var pivot: Node3D
+var death_frames: Array = []   # vilão caindo e deitado no chão (art_src/enemies); vazio = morte antiga (some)
+var corpse := false            # morto e caindo/deitado: fica no cenário
+var fall_t := 0.0
 var sprite: Sprite3D
 var bar_root: Node3D
 var bar_fg: MeshInstance3D
@@ -210,6 +213,9 @@ func _update_bar() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if corpse:
+		_update_corpse(delta)
+		return
 	if dead or game == null or game.player == null:
 		return
 	t += delta
@@ -527,6 +533,40 @@ func take_hit(dmg: int, dir: float, heavy: bool, crit: bool, soft := false) -> v
 		_die(dir, true)
 
 
+## Nome da arte do vilão (draugr, sorceress, frostwolf, obsessor).
+func _art_base() -> String:
+	match kind:
+		"flyer":
+			return "obsessor"
+		"caster":
+			return "sorceress"
+		"wolf":
+			return "frostwolf"
+	return "draugr"
+
+
+## Queda: quadros 1-3 no ar (recuo, caindo, batendo), quadro 4 deitado; depois fica parado escurecido no cenário.
+func _update_corpse(delta: float) -> void:
+	fall_t += delta
+	velocity.y -= 26.0 * delta
+	var grounded := is_on_floor()
+	if grounded:
+		velocity.x = move_toward(velocity.x, 0.0, 14.0 * delta)
+	move_and_slide()
+	position.z = 0.0
+	var idx := mini(2, int(fall_t / 0.11))
+	if grounded and fall_t > 0.22:
+		idx = 3 if fall_t > 0.36 else 2
+	if idx == 2 and grounded and sprite.texture != death_frames[2]:
+		Fx.dust(game.level_root, global_position + Vector3(0, 0.05, 0.3), 12, 3.0, Color("#bfb3a0"), 0.2)
+	sprite.texture = death_frames[idx]
+	var base_tint: Color = tint if tint != Color() else Color.WHITE
+	sprite.modulate = sprite.modulate.lerp(base_tint * Color(0.72, 0.7, 0.8, 1.0), minf(1.0, delta * 3.0))
+	if idx == 3 and grounded and absf(velocity.x) < 0.05 and fall_t > 0.8:
+		set_physics_process(false)          # parado: vira parte do cenário
+		game.register_corpse(self)
+
+
 func _die(_dir: float, reward: bool) -> void:
 	if dead:
 		return
@@ -539,6 +579,18 @@ func _die(_dir: float, reward: bool) -> void:
 	var big := kind == "boss" or kind == "portal"
 	Fx.burst(game.level_root, Vector3(c.x, c.y, 0.2), Color("#b89cff"), 90 if big else 40, 7.0 if big else 6.0, 0.8)
 	Fx.flash_light(game.level_root, Vector3(c.x, c.y, 0.8), Color("#9b7bff"), 6.0 if big else 4.0, 6.0, 0.35)
+	death_frames = Art.frames_opt(_art_base() + "_death") if kind != "portal" else []
+	if not death_frames.is_empty():
+		# cai para trás (para longe do golpe) e fica deitado no chão
+		corpse = true
+		collision_mask = 1                 # continua batendo no chão, mas o herói passa por cima
+		var away := signf(_dir) if absf(_dir) > 0.01 else float(-facing)
+		facing = -int(away) if away != 0.0 else facing      # de frente para quem o derrubou
+		velocity = Vector3(away * (2.5 if kind == "boss" else 4.0), 4.0 if not flying else 1.0, 0.0)
+		sprite.texture = death_frames[0]
+		sprite.flip_h = facing > 0
+		sprite.modulate = Color(1.6, 1.6, 1.6, 1.0) * (tint if tint != Color() else Color.WHITE)
+		return
 	var tw := create_tween()
 	tw.set_parallel(true)
 	if kind == "portal":
