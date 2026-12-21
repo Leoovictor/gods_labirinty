@@ -161,8 +161,8 @@ if __name__ == '__main__':
             cut_talk(f'{who}_talk_sheet', f'{who}_portrait')
     if not only or 'ride' in only:
         # dash do Zeus: linha 0 = surfando no raio, linha 1 = montado na nuvem
-        cut_ride('zeus_dash_sheet', 'zeus_pf_ride', 0)
-        cut_ride('zeus_dash_sheet', 'zeus_pf_cloud', 1, height=42)
+        cut_ride('zeus_dash_sheet', 'zeus_pf_ride', 0, height=30)   # Zeus agachado ~24 px (em pé: 29)
+        cut_ride('zeus_dash_sheet', 'zeus_pf_cloud', 1, height=31)
     if not only or 'oracle' in only:
         # o Oráculo fica em art_src/oracle
         HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'oracle')
