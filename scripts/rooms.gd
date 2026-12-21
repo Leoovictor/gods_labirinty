@@ -4,11 +4,16 @@ extends RefCounted
 ##
 ##   #  pedra sólida            =  laje de mármore (plataforma)
 ##   P  início de Zeus          C  prisão de Xangô
-##   b  Cria da Sombra          f  Obsessor (voa e atravessa paredes)
+##   b  Cria da Sombra          f  Obsessor (voa e atira)
 ##   B  Guardião da Sombra      t  tocha        c  coluna de mármore
 ##   w  Lobo de gelo            s  Feiticeira   O  portal (solta ondas de vilões)
 ##   H  romã (recupera vida)
-##   Fase 0 (treino): 1..8 placas do Oráculo · d boneco de treino · X saída (anel de luz)
+##   Quebráveis (soltam cura/moedas):  v vaso · a ânfora · x caixa · u urna amaldiçoada
+##   D  decoração sorteada (sem efeito; o jogo também espalha decoração e vasos sozinho)
+##   R  altar de relíquia (no treino)
+##   Fase 0 (treino): 1..9, 0, k placas do Oráculo · d boneco de treino · X saída (anel de luz)
+##
+## EDITAR O CENÁRIO: troque as letras abaixo e aperte Play no Godot. Cada linha de uma sala precisa ter o mesmo tamanho.
 ##
 ## Regra para as salas se encaixarem: chão nas 2 últimas linhas das duas bordas.
 

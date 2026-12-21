@@ -65,6 +65,12 @@ O diálogo leva de volta ao mapa, com a próxima fase liberada.
 - **Pontos:** cada vilão vale pontos, multiplicados pelo combo (+5% por acerto seguido, até x3; levar dano zera).
   No fim da fase: bônus de fase, de tempo e de vidas. O recorde de cada fase aparece no mapa.
 
+## Editar o cenário
+
+As salas são mapas de letras em `scripts/rooms.gd` (a legenda está no topo do arquivo). Troque as letras e aperte Play
+no Godot. Além do que está no mapa, o jogo espalha sozinho decoração (12 objetos do ChatGPT em `art_src/decor/`),
+vasos quebráveis e os altares das relíquias.
+
 ## Vasos, cura e fim de jogo
 
 - Vasos, ânforas, caixas e urnas amaldiçoadas espalhados pelas fases quebram com golpes (explodem em pixels) e soltam

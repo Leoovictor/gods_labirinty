@@ -93,6 +93,7 @@ func _ready() -> void:
 	if not tutorial:
 		_place_altars()
 		_place_breakables()
+	_place_decor()
 	if boss != null:
 		boss.max_hp = int(boss.max_hp * float(phase_info["boss_hp"]))
 		boss.hp = boss.max_hp
@@ -321,6 +322,14 @@ func _build_level() -> void:
 					_make_exit(exit_pos)
 				"v":
 					_make_breakable(pos - Vector3(0, 0.5, 0), "pot")
+				"a":
+					_make_breakable(pos - Vector3(0, 0.5, 0), "amphora")
+				"x":
+					_make_breakable(pos - Vector3(0, 0.5, 0), "crate")
+				"u":
+					_make_breakable(pos - Vector3(0, 0.5, 0), "urn")
+				"D":
+					_make_decor(pos - Vector3(0, 0.5, 0), -0.6)
 				"R":
 					var rid: String = Data.PHASE_RELICS[0][0]
 					if not rid in state.relics:
@@ -1361,16 +1370,16 @@ func _make_altar(base: Vector3, rid: String) -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(1.0, 1.0)
 	halo.mesh = q
-	halo.material_override = Fx.glow_mat(col, 0.8, true)
+	halo.material_override = Fx.glow_mat(col, 0.35, true)
 	halo.position = Vector3(0, 0, -0.1)
 	root.add_child(halo)
 	var l := OmniLight3D.new()
 	l.light_color = col
-	l.light_energy = 1.6
-	l.omni_range = 3.5
+	l.light_energy = 0.9            # brilho discreto: o altar se mistura com a decoração
+	l.omni_range = 2.6
 	l.position = Vector3(0, 0, 0.8)
 	root.add_child(l)
-	var em := Fx.embers(col, 14, Vector3(0.5, 0.5, 0.1), 1.2)
+	var em := Fx.embers(col, 6, Vector3(0.4, 0.4, 0.1), 1.0)
 	root.add_child(em)
 	altars.append({"node": root, "id": rid, "y": root.position.y})
 
@@ -1570,3 +1579,43 @@ func _update_drops(delta: float) -> void:
 				Fx.burst(level_root, n.position, Color("#ff6a8a"), 20, 3.0, 0.5)
 			n.queue_free()
 			drops.erase(d)
+
+
+
+# ================================================================ Decoração do cenário
+
+const DECOR_COUNT := 12
+
+
+## Espalha decoração pelo chão e pelas plataformas: atrás do herói (fundo) e, às vezes, no mesmo plano dos vasos,
+## para que vasos quebráveis e altares não fiquem destacados.
+func _place_decor() -> void:
+	if not ResourceLoader.exists("res://assets/decor_01.png"):
+		return
+	var c := 3
+	while c < W - 3:
+		c += rng.randi_range(2, 4)
+		if not tutorial and c > final_col + 2 and c < final_col + 28 and rng.randf() < 0.7:
+			continue          # arena do chefe: pouca coisa, para não atrapalhar a luta
+		var spots: Array = []
+		for r in range(H - 2, 1, -1):
+			if not _is_solid_char(_cell(c, r)) and _is_solid_char(_cell(c, r + 1)) and not _is_solid_char(_cell(c, r - 1)):
+				spots.append(r)
+		if spots.is_empty():
+			continue
+		var r: int = spots[rng.randi() % spots.size()]
+		var base := Vector3(c + 0.5 + rng.randf_range(-0.3, 0.3), H - r - 1, 0.0)
+		var behind := rng.randf() < 0.65
+		_make_decor(base, rng.randf_range(-1.4, -0.7) if behind else rng.randf_range(-0.45, -0.25))
+
+
+func _make_decor(base: Vector3, z: float) -> void:
+	var name := "decor_%02d" % rng.randi_range(1, DECOR_COUNT)
+	if not ResourceLoader.exists("res://assets/%s.png" % name):
+		return
+	var spr := Art.sprite(Art.tex(name), rng.randf_range(0.9, 1.05), true)
+	spr.flip_h = rng.randf() < 0.5
+	spr.position = Vector3(base.x, base.y + spr.position.y, z)
+	spr.modulate = Color(0.82, 0.82, 0.9) if z < -0.6 else Color(1, 1, 1)
+	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	level_root.add_child(spr)

@@ -287,6 +287,8 @@ func _walk(delta: float, dx: float, dy: float) -> void:
 			"patrol":
 				if kind == "boss" and not aggro:
 					velocity.x = 0.0
+				elif kind == "boss":
+					state = "chase"        # acordado, o Guardião sempre persegue o herói
 				else:
 					velocity.x = facing * 1.5 * spd
 					if is_on_wall() or (is_on_floor() and not _floor_ahead()):
@@ -296,7 +298,11 @@ func _walk(delta: float, dx: float, dy: float) -> void:
 			"chase":
 				if absf(dx) > 0.2:
 					facing = 1 if dx > 0.0 else -1
-				velocity.x = facing * 2.9 * spd if _floor_ahead() else 0.0
+				# herói mais baixo: desce da plataforma em vez de travar na borda (o Guardião ficava preso nas lajes)
+				var drop_ok := dy < -1.0 and (absf(dx) < 10.0 or kind == "boss")
+				velocity.x = facing * 2.9 * spd if (_floor_ahead() or drop_ok) else 0.0
+				if kind == "boss":
+					_unstick(delta, dx, dy)
 				var reach := (half.x + 0.9) * (1.0 if kind != "boss" else 0.8)
 				if absf(dx) < reach and absf(dy) < 2.0 * scale_f and attack_cd <= 0.0:
 					attacks += 1
@@ -311,7 +317,7 @@ func _walk(delta: float, dx: float, dy: float) -> void:
 						velocity.x = 0.0
 				elif attack_cd <= 0.0 and absf(dx) > 3.5 and absf(dx) < 9.0 and absf(dy) < 2.0 and kind != "wolf" and _sees_player() and randf() < 0.02:
 					_ranged()
-				elif absf(dx) > 12.0 or absf(dy) > 4.5:
+				elif (absf(dx) > 12.0 or absf(dy) > 4.5) and kind != "boss":
 					state = "patrol"
 			"windup":
 				velocity.x = 0.0
@@ -591,3 +597,17 @@ func ignite(duration: float) -> void:
 	if burn_t <= 0.0:
 		burn_tick = 0.5
 	burn_t = maxf(burn_t, duration)
+
+
+
+## Segurança extra para o Guardião: se ficar parado sem alcançar o herói por muito tempo, pula na direção dele.
+var stuck_t := 0.0
+func _unstick(delta: float, dx: float, dy: float) -> void:
+	var blocked := absf(velocity.x) < 0.1 and absf(dx) > 2.5
+	stuck_t = stuck_t + delta if blocked or (dy < -1.0 and is_on_floor()) else 0.0
+	if stuck_t > 1.6 and is_on_floor():
+		stuck_t = 0.0
+		facing = 1 if dx > 0.0 else -1
+		velocity.y = 9.0
+		velocity.x = facing * 5.0
+		global_position.x += facing * 0.3

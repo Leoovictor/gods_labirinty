@@ -39,6 +39,14 @@ func _think(delta: float) -> void:
 		pl.iframes = 0.0
 		pl.take_damage(999, pl.global_position.x + 1.0)   # teste da explosão em pixels
 		return
+	if "--bossplat" in OS.get_cmdline_user_args() and game.boss != null and is_instance_valid(game.boss):
+		# teste: põe o Guardião numa laje alta e o herói parado no chão longe dele
+		if t < 0.1:
+			game.boss.global_position = Vector3(game.final_col + 24.5, 6.0, 0.0)
+			game.boss.aggro = true
+		if Engine.get_physics_frames() % 30 == 0:
+			print("BOSS y=%.2f x=%.2f | heroi x=%.2f" % [game.boss.global_position.y, game.boss.global_position.x, pl.global_position.x])
+		return
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
 	var p: Vector3 = pl.global_position
