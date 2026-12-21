@@ -64,7 +64,9 @@ var breakables: Array = []    # vasos, ânforas e caixas que quebram com golpes
 var drops: Array = []
 var gate: Node3D               # portão da arena do Guardião (fecha atrás do herói)
 var gate_body: StaticBody3D
-var gate_closed := false         # gotas de cura e moedas soltas por vasos e vilões
+var gate_closed := false
+var curves: Array = []         # trechos de curva: {"c0", "len", "dir"}; a câmera gira e o fundo dobra
+var cam_yaw := 0.0         # gotas de cura e moedas soltas por vasos e vilões
 
 var mat_stone: StandardMaterial3D
 var mat_cap: StandardMaterial3D
@@ -346,7 +348,9 @@ func _build_level() -> void:
 	_box(Vector3(0.5, 16.0, -0.5), Vector3(1, 10, 4), mat_stone, true)
 	_box(Vector3(W - 0.5, 16.0, -0.5), Vector3(1, 10, 4), mat_stone, true)
 
+	_place_curves()
 	_build_background()
+	_build_curve_corners()
 	_build_props_3d()
 	_build_foreground()
 
@@ -597,8 +601,17 @@ func _process(delta: float) -> void:
 	cam_focus.x = clampf(cam_focus.x, 9.5, W - 9.5)
 	var s := shake * shake
 	var off := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), 0.0) * s * 0.35
-	camera.position = Vector3(cam_focus.x, cam_focus.y + 1.8, 14.0) + off
-	camera.look_at(Vector3(cam_focus.x, cam_focus.y + 0.2, 0.0) + off * 0.6, Vector3.UP)
+	# Curva: a câmera gira em volta do herói (o cenário de fundo foi montado dobrando nesse trecho).
+	cam_yaw = lerpf(cam_yaw, curve_yaw(p.x), 1.0 - exp(-2.5 * delta))
+	var focus := Vector3(cam_focus.x, cam_focus.y + 0.2, 0.0)
+	var arm := Vector3(0.0, 1.6, 14.0).rotated(Vector3.UP, cam_yaw)
+	camera.position = focus + arm + off
+	camera.look_at(focus + off * 0.6, Vector3.UP)
+	# heróis e vilões viram junto, para continuarem de frente para a câmera
+	player.pivot.rotation.y = cam_yaw
+	for e in enemies:
+		if is_instance_valid(e) and e.pivot != null:
+			e.pivot.rotation.y = cam_yaw
 	shake = maxf(0.0, shake - delta * 2.0)
 
 	if not plea_played and p.x > final_col + 3.0:
@@ -1909,3 +1922,69 @@ func reflect_shots(cx: float, cy: float, rx: float, ry: float) -> bool:
 		hitstop(0.05)
 		shake = maxf(shake, 0.3)
 	return any
+
+
+
+# ================================================================ Curvas (a estrada "vira" e a câmera acompanha)
+
+const CURVE_ANGLE := 0.5          # ~29° de giro no meio da curva
+const CURVE_LEN := 18.0           # colunas de cada curva (entra, segura, sai)
+
+
+## Duas curvas por fase (uma para cada lado), longe do começo e da arena do Guardião.
+## Nas salas também dá para marcar à mão: "(" curva para a esquerda, ")" para a direita (a curva começa na coluna).
+func _place_curves() -> void:
+	curves.clear()
+	for r in H:
+		for c in W:
+			var ch := _cell(c, r)
+			if ch == "(" or ch == ")":
+				curves.append({"c0": float(c), "len": CURVE_LEN, "dir": -1.0 if ch == "(" else 1.0})
+	if not curves.is_empty() or tutorial:
+		return
+	var first_dir := 1.0 if rng.randf() < 0.5 else -1.0
+	for i in 2:
+		var at: float = final_col * (0.22 + 0.36 * i) + rng.randf_range(-4.0, 4.0)
+		curves.append({"c0": at, "len": CURVE_LEN, "dir": first_dir * (1.0 if i == 0 else -1.0)})
+
+
+## Quanto a câmera está girada nesta posição x (0 fora das curvas).
+func curve_yaw(x: float) -> float:
+	for cv in curves:
+		var t: float = (x - float(cv["c0"])) / float(cv["len"])
+		if t > 0.0 and t < 1.0:
+			var bump := smoothstep(0.0, 0.32, t) * (1.0 - smoothstep(0.68, 1.0, t))
+			return float(cv["dir"]) * CURVE_ANGLE * bump
+	return 0.0
+
+
+## Cenário de fundo dobrando na curva: o muro faz uma quina (dois painéis em ângulo), com arco e tochas na dobra.
+func _build_curve_corners() -> void:
+	for cv in curves:
+		var mid: float = float(cv["c0"]) + float(cv["len"]) * 0.5
+		var dir: float = cv["dir"]
+		var ang := CURVE_ANGLE * 1.6
+		for side in [-1.0, 1.0]:
+			# cada painel sai da quina e volta para trás, virado para o lado da curva
+			var panel := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(11.0, 18.0, 0.8)
+			panel.mesh = bm
+			panel.material_override = mat_wall
+			panel.rotation.y = -side * ang * 0.5 + dir * ang * 0.25
+			panel.position = Vector3(mid + side * 5.2 * cos(ang * 0.5), 8.0, -3.9 - 2.4 * sin(ang * 0.5))
+			level_root.add_child(panel)
+		# pilar e arco na quina, onde a estrada "vira"
+		_make_column(Vector3(mid, 1.6, -3.3), 9.0, 0.55)
+		_box(Vector3(mid, 1.6 + 9.2, -3.3), Vector3(2.2, 0.6, 1.4), mat_cap, false)
+		for side in [-1.0, 1.0]:
+			_prop_brazier(Vector3(mid + side * 2.2, 1.6, -2.9))
+		# setas gravadas no chão do fundo apontando para onde a estrada segue
+		var arrow := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(0.9, 0.9, 0.12)
+		arrow.mesh = pm
+		arrow.material_override = Fx.glow_mat(Color("#ffd36b"), 1.6)
+		arrow.rotation.z = -dir * PI * 0.5
+		arrow.position = Vector3(mid, 4.2, -3.0)
+		level_root.add_child(arrow)

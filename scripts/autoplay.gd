@@ -52,6 +52,8 @@ func _think(delta: float) -> void:
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
 	var p: Vector3 = pl.global_position
+	if "--curvelog" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 15 == 0 and absf(game.cam_yaw) > 0.05:
+		print("CURVA f=%d yaw=%.2f" % [Engine.get_frames_drawn(), game.cam_yaw])
 	if "--shottest" in OS.get_cmdline_user_args():
 		# teste: um vilão atira uma bolinha no herói a cada 2 s; o bot fica parado e rebate
 		if Engine.get_physics_frames() % 60 == 30:

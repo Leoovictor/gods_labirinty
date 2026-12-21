@@ -11,6 +11,7 @@ extends RefCounted
 ##   Quebráveis (soltam cura/moedas):  v vaso · a ânfora · x caixa · u urna amaldiçoada
 ##   D  decoração sorteada (sem efeito; o jogo também espalha decoração e vasos sozinho)
 ##   R  altar de relíquia (no treino)
+##   (  )  curva para a esquerda / direita (começa nesta coluna; sem nenhuma, o jogo sorteia duas por fase)
 ##   Fase 0 (treino): 1..9, 0, k placas do Oráculo · d boneco de treino · X saída (anel de luz)
 ##
 ## EDITAR O CENÁRIO: troque as letras abaixo e aperte Play no Godot. Cada linha de uma sala precisa ter o mesmo tamanho.
