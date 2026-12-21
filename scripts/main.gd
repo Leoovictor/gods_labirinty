@@ -66,7 +66,8 @@ var gate: Node3D               # portão da arena do Guardião (fecha atrás do 
 var gate_body: StaticBody3D
 var gate_closed := false
 var curves: Array = []         # trechos de curva: {"c0", "len", "dir"}; a câmera gira e o fundo dobra
-var cam_yaw := 0.0         # gotas de cura e moedas soltas por vasos e vilões
+var cam_yaw := 0.0
+var cam_dist := 14.0            # --vertical afasta a câmera para caber mais cenário na tela em pé         # gotas de cura e moedas soltas por vasos e vilões
 
 var mat_stone: StandardMaterial3D
 var mat_cap: StandardMaterial3D
@@ -107,6 +108,19 @@ func _ready() -> void:
 	hud = HudScript.new()
 	add_child(hud)
 	hud.setup(self)
+	if "--vertical" in OS.get_cmdline_user_args():
+		# gravação do comercial em pé (TikTok / Shorts): tela inteira na vertical, câmera mais afastada, sem HUD
+		get_tree().root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		cam_dist = 18.5
+		var ca: CameraAttributesPractical = camera.attributes
+		ca.dof_blur_far_distance = 16.5 + 4.5      # o foco acompanha a câmera mais afastada
+		ca.dof_blur_near_distance = 10.5 + 4.5
+		camera.keep_aspect = Camera3D.KEEP_HEIGHT
+		print("VERTICAL viewport=", get_viewport().get_visible_rect().size, " window=", get_window().size)
+		hud.visible = false
+		for c in hud.get_children():
+			if c is CanvasItem:
+				c.visible = false
 	var args := OS.get_cmdline_user_args()
 	if "--boss" in args:
 		player.global_position = Vector3(final_col + 1.5, 2.2, 0.0)
@@ -604,7 +618,7 @@ func _process(delta: float) -> void:
 	# Curva: a câmera gira em volta do herói (o cenário de fundo foi montado dobrando nesse trecho).
 	cam_yaw = lerpf(cam_yaw, curve_yaw(p.x), 1.0 - exp(-2.5 * delta))
 	var focus := Vector3(cam_focus.x, cam_focus.y + 0.2, 0.0)
-	var arm := Vector3(0.0, 1.6, 14.0).rotated(Vector3.UP, cam_yaw)
+	var arm := Vector3(0.0, 1.6 * cam_dist / 14.0, cam_dist).rotated(Vector3.UP, cam_yaw)
 	camera.position = focus + arm + off
 	camera.look_at(focus + off * 0.6, Vector3.UP)
 	# heróis e vilões viram junto, para continuarem de frente para a câmera

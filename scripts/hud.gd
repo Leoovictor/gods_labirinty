@@ -206,6 +206,7 @@ func _build() -> void:
 	help.text = "A/D mover · Espaço pular · J atacar · ↓ abaixar · F aparar · L dash · K raio · Q especial · E interagir · Enter pular fala · Esc pausa"
 	_place(help, 0.0, 1.0, 20, -30, 860, -8)
 	add_child(help)
+	help.visible = not "--trailer" in OS.get_cmdline_user_args()     # gravação do comercial: sem a linha de comandos
 
 	# Caixa de diálogo com retrato.
 	dialog = PanelContainer.new()

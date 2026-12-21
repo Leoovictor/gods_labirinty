@@ -38,3 +38,15 @@ SHEETS = [
          "rim at the bottom edge. Ripples, floating motes of light. The lower third is darker so a dialogue box can sit there. "
          "Clearly pixel art at about 480 by 270 pixels."),
 ]
+
+# ---- Corpo inteiro do Oráculo em pixel art, para o comercial (diorama). 2 linhas x 4 poses, mesmo tamanho de sprite do jogo.
+SHEETS.append(dict(name="oracle_body_sheet", aspect="16:9", ref="oracle_talk_sheet.png", refs=["ref_zeus_sprite.png"], prompt=STYLE + ORACLE +
+    "A sprite sheet of the Oracle's FULL BODY as a small side-scrolling game sprite, matching the attached Zeus sprite sheet EXACTLY "
+    "in pixel scale, outline, shading and proportions (same height as Zeus), and the attached portraits in costume. "
+    "Layout: a strict grid of 2 rows and 4 columns with wide empty gaps, every cell the same size, the Oracle the same size and "
+    "centred in every cell, feet on the same baseline. Three-quarter view facing RIGHT. "
+    "Row 1: standing still, hands hidden in the sleeves (idle, 2 frames: cloak hem moves slightly); then kneeling on one knee "
+    "with head bowed; then standing with both arms raised high to the sky, sleeves falling back. "
+    "Row 2: standing with one hand stretched forward over a fire as if seeing a vision (3 frames: the hand trembles slightly, "
+    "faint turquoise sparks between the fingers); then turning away to walk (back three-quarter view). "
+    "The face always stays completely hidden in the black hood. " + KEY))
