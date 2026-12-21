@@ -2022,3 +2022,102 @@ func register_corpse(e) -> void:
 			var tw: Tween = old.create_tween()
 			tw.tween_property(old.sprite, "modulate:a", 0.0, 1.2)
 			tw.tween_callback(old.queue_free)
+
+
+
+# ================================================================ Efeito "C" de cada herói (rastro do golpe)
+
+## Rastro do golpe corpo a corpo com o jeito de cada herói. step 0/1/2 = golpe do combo (2 = o mais forte).
+func spawn_hero_slash(hero: String, pos: Vector3, dir: int, step: int, size := 1.0) -> void:
+	if "--slashlog" in OS.get_cmdline_user_args():
+		print("SLASH %s step=%d frame=%d" % [hero, step, Engine.get_frames_drawn()])
+	match hero:
+		"zeus":
+			# raio: crescente turquesa com faíscas em zigue-zague na borda
+			spawn_slash(pos, dir, step, Color("#7ff8f0") if step < 2 else Color("#d8fffb"), size)
+			for i in (3 if step < 2 else 6):
+				var a := lerpf(-1.1, 1.1, (i + 0.5) / (3.0 if step < 2 else 6.0)) * (-1.0 if step == 1 else 1.0)
+				var r := (1.05 if step < 2 else 1.45) * size
+				_zap_spark(pos + Vector3(cos(a) * r * dir, sin(a) * r, 0.05), Color("#44e6de"))
+			Fx.flash_light(level_root, pos + Vector3(dir * 0.6, 0, 0.6), Color("#44e6de"), 2.5 if step < 2 else 5.0, 3.5, 0.12)
+		"xango":
+			# fogo: arco grosso laranja com miolo amarelo e brasas
+			_arc_fx(pos, dir, step, Color("#ff5a1f"), 0.55, 1.25, 1.0, 4.0, size * (1.2 if step == 2 else 1.0))
+			_arc_fx(pos, dir, step, Color("#ffd36b"), 0.75, 1.05, 1.0, 5.0, size * (1.2 if step == 2 else 1.0))
+			Fx.burst(level_root, pos + Vector3(dir * 0.8, 0.0, 0.1), Color("#ff8a3d"), 10 if step < 2 else 22, 4.0, 0.45)
+		"ogum":
+			# ferro: risco fino e comprido prateado; no 3º golpe um círculo completo (giro da espada)
+			if step == 2:
+				var mi := _arc_fx(pos, dir, 0, Color("#e9f2ff"), 1.25, 1.45, 3.14, 4.0, size, 0.26)
+				mi.rotation.z = 0.0
+				_arc_fx(pos, dir, 0, Color("#9dff7a"), 1.45, 1.55, 3.14, 2.5, size, 0.26).rotation.z = 0.0
+			else:
+				_arc_fx(pos, dir, step, Color("#e9f2ff"), 0.95, 1.2, 1.5, 4.5, size * 1.1)
+				_arc_fx(pos, dir, step, Color("#9dff7a"), 1.2, 1.28, 1.5, 2.5, size * 1.1)
+			Fx.burst(level_root, pos + Vector3(dir * 1.0, 0.0, 0.1), Color("#ffffff"), 6, 5.0, 0.2)
+		"iansa":
+			# vento: três fitas finas; no 3º golpe um redemoinho de anéis girando
+			if step == 2:
+				for k in 4:
+					var ring := _arc_fx(pos + Vector3(0, -0.6 + k * 0.38, 0), dir, 0, Color("#ffe2b8"), 0.55 + k * 0.12, 0.66 + k * 0.12, 3.14, 2.5, size, 0.32)
+					ring.rotation.x = 1.25
+					var tw := ring.create_tween()
+					tw.tween_property(ring, "rotation:y", ring.rotation.y + dir * 5.0, 0.32)
+			else:
+				for k in 3:
+					_arc_fx(pos + Vector3(0, (k - 1) * 0.12, 0), dir, step, Color("#ffd2a0").lerp(Color.WHITE, k * 0.3), 0.7 + k * 0.2, 0.78 + k * 0.2, 1.3, 2.6, size, 0.2 + k * 0.04)
+		"oxala":
+			# luz: arco largo e suave branco, pontinhos de luz; 3º golpe solta uma onda para os dois lados
+			_arc_fx(pos, dir, step, Color("#fff3c4"), 0.85, 1.15, 1.25, 1.6, size, 0.24)
+			_arc_fx(pos, dir, step, Color("#ffffff"), 1.12, 1.2, 1.25, 3.0, size, 0.24)
+			Fx.burst(level_root, pos + Vector3(dir * 0.8, 0.0, 0.1), Color("#fff7d6"), 8 if step < 2 else 16, 2.0, 0.6)
+			if step == 2:
+				for side in [-1, 1]:
+					var wave := _arc_fx(pos + Vector3(side * 0.4, -0.75, 0), side, 0, Color("#fff3c4"), 0.6, 0.75, 0.7, 2.2, 1.4, 0.3)
+					wave.rotation.z = 0.0
+					var tw := wave.create_tween()
+					tw.tween_property(wave, "position:x", wave.position.x + side * 1.6, 0.3)
+		_:
+			spawn_slash(pos, dir, step, Color(0, 0, 0, 0), size)
+
+
+## Arco brilhante que cresce e some (base dos efeitos acima). half = meia abertura em radianos.
+func _arc_fx(pos: Vector3, dir: int, step: int, col: Color, r_in: float, r_out: float, half: float, energy: float, size: float, life := 0.18) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = Fx.arc_mesh(r_in, r_out, -half, half, 24)
+	var mat := Fx.glow_mat(col, energy)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	mi.scale = Vector3(float(dir), -1.0 if step == 1 else 1.0, 1.0) * size
+	mi.rotation.z = (0.25 if step == 0 else -0.25 if step == 1 else 0.0) * dir
+	level_root.add_child(mi)
+	var tw := mi.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", mi.scale * 1.18, life)
+	tw.tween_method(func(v: float): mat.set_shader_parameter("fade", v), 1.0, 0.0, life)
+	tw.chain().tween_callback(mi.queue_free)
+	return mi
+
+
+## Faísca de raio em zigue-zague (3 traços) que pisca e some.
+func _zap_spark(at: Vector3, col: Color) -> void:
+	var n := Node3D.new()
+	n.position = at
+	level_root.add_child(n)
+	var p := Vector3.ZERO
+	for i in 3:
+		var q := p + Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(0.12, 0.25) * (1 if i % 2 == 0 else -1), 0)
+		var seg := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(p.distance_to(q), 0.04, 0.04)
+		seg.mesh = bm
+		seg.material_override = Fx.glow_mat(col, 6.0)
+		seg.position = (p + q) * 0.5
+		seg.rotation.z = atan2(q.y - p.y, q.x - p.x)
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(seg)
+		p = q
+	var tw := n.create_tween()
+	tw.tween_interval(0.1)
+	tw.tween_callback(n.queue_free)

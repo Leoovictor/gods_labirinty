@@ -67,6 +67,7 @@ var anim_idle: Array
 var anim_run: Array
 var anim_jump: Array
 var anim_attack: Array
+var anim_hits: Array = []      # combo próprio do herói: [golpe 1, golpe 2, golpe 3], 4 quadros cada (art_src/sprites/*_attack_sheet)
 var anim_walk: Array        # novas folhas do ChatGPT (art_src/sprites); vazias se o herói não tiver
 var anim_dash: Array
 var anim_hurt: Array
@@ -134,6 +135,7 @@ func setup(g, pos: Vector3) -> void:
 	anim_run = Art.frames(prefix + "_run")
 	anim_jump = Art.frames(prefix + "_jump")
 	anim_attack = Art.frames(prefix + "_attack")
+	anim_hits = [Art.frames_opt(prefix + "_hit1"), Art.frames_opt(prefix + "_hit2"), Art.frames_opt(prefix + "_hit3")]
 	anim_walk = Art.frames_opt(prefix + "_walk")
 	var dh := Art.frames_opt(prefix + "_dashhurt")
 	anim_dash = dh.slice(0, 2)
@@ -421,9 +423,9 @@ func _do_hit() -> void:
 	if game.hit_breakables(cx, cy, reach * 0.5 + 0.1, 0.85):
 		hit_any = true
 	if low_attack:
-		game.spawn_slash(global_position + Vector3(facing * 0.3, 0.3, 0.35), facing, 0, hero_color, 0.8)
+		game.spawn_hero_slash(hero_id, global_position + Vector3(facing * 0.3, 0.3, 0.35), facing, 0, 0.8)
 	else:
-		game.spawn_slash(global_position + Vector3(facing * 0.2, 0.8, 0.35), facing, attack_step, hero_color if attack_step < 2 else hero_color.lightened(0.4))
+		game.spawn_hero_slash(hero_id, global_position + Vector3(facing * 0.2, 0.8, 0.35), facing, attack_step)
 	if heavy and game.state.has_relic("oxe"):
 		game.spawn_wave(global_position + Vector3(facing * 0.8, 0.0, 0.0), facing, int(18 * dmg_mult))
 	if hit_any:
@@ -640,7 +642,11 @@ func _animate(delta: float) -> void:
 		tex = anim_attack[2] if throw_t > 0.13 else anim_attack[3]
 	elif attack_step >= 0:
 		var k: float = attack_t / float(ATTACK_TIME[attack_step])
-		if attack_step == 2 and not anim_finisher.is_empty():
+		var own: Array = anim_hits[attack_step] if not low_attack else []
+		if not own.is_empty():
+			# preparo → golpe (o acerto cai aqui) → continuação → volta à postura
+			tex = own[0 if k < 0.18 else (1 if k < 0.5 else (2 if k < 0.75 else 3))]
+		elif attack_step == 2 and not anim_finisher.is_empty():
 			tex = anim_finisher[clampi(int(k * 4.0), 0, 3)]
 		else:
 			tex = anim_attack[0] if k < 0.3 else anim_attack[1]

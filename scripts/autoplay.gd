@@ -52,6 +52,18 @@ func _think(delta: float) -> void:
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
 	var p: Vector3 = pl.global_position
+	if "--fxtest" in OS.get_cmdline_user_args():
+		# teste: os cinco efeitos C lado a lado (linha de cima golpes 1-2, linha de baixo golpe 3)
+		var fr := Engine.get_physics_frames()
+		if fr % 20 == 0:
+			var hs := ["zeus", "xango", "ogum", "iansa", "oxala"]
+			for i in hs.size():
+				var bx: float = game.cam_focus.x - 6.0 + i * 3.0
+				game.spawn_hero_slash(hs[i], Vector3(bx, p.y + 3.4, 0.35), 1, (fr / 20) % 2)
+				game.spawn_hero_slash(hs[i], Vector3(bx, p.y + 0.9, 0.35), 1, 2)
+		for a2 in ["move_left", "move_right", "attack", "jump"]:
+			Input.action_release(a2)
+		return
 	if "--curvelog" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 15 == 0 and absf(game.cam_yaw) > 0.05:
 		print("CURVA f=%d yaw=%.2f" % [Engine.get_frames_drawn(), game.cam_yaw])
 	if "--shottest" in OS.get_cmdline_user_args():
