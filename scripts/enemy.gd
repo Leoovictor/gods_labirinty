@@ -1,5 +1,5 @@
 extends CharacterBody3D
-## VILÕES DE OUTRAS MITOLOGIAS, que atravessaram os portais da sombra para a terra dos Orixás.
+## VILÕES DE OUTRAS MITOLOGIAS, que atravessaram os portais da sombra para as terras dos deuses (Brasil, terras nórdicas, Orixás).
 ##   brute  → Draugr (morto-vivo nórdico): patrulha, persegue, avisa (pisca vermelho) e ataca.
 ##   wolf   → Lobo de gelo (nórdico): rápido, morde e recua.
 ##   flyer  → Obsessor (espírito da sombra): voa (colide com o cenário), paira longe e atira orbes de sombra; às vezes mergulha.
@@ -41,6 +41,12 @@ var frames: Array = []
 var fps := 6.0
 var flying := false
 var dazed_t := 0.0     # aparado (parry): atordoado e recebendo +50% de dano
+## Guardião: COURAÇA DE SOMBRA. Fora das janelas abaixo, os golpes só tiram 20% do dano. O padrão para vencê-lo:
+##   1) aparar (F) o golpe da espada → atordoado 2.4 s;  2) pular a onda do salto → fica preso no chão 1.6 s;
+##   3) devolver o orbe de sombra nele → atordoado 1.6 s.  Abaixo de metade da vida ele fica mais rápido.
+const BOSS_GUARD := 0.2
+var pinned_t := 0.0    # Guardião preso no chão depois do salto
+var blocked_hits := 0
 var burn_t := 0.0      # Brasa da Forja: queimando
 var burn_tick := 0.0
 
@@ -66,7 +72,7 @@ func setup(g, k: String, pos: Vector3) -> void:
 	t = randf() * 10.0
 	axis_lock_linear_z = true
 	collision_layer = 4
-	collision_mask = 1
+	collision_mask = 1 if kind == "boss" else 9     # 8 = lajes de mármore (o Guardião passa por baixo delas)
 	match kind:
 		"flyer":
 			hp = 34
@@ -117,7 +123,7 @@ func setup(g, k: String, pos: Vector3) -> void:
 			frames = Art.frames("draugr")
 	max_hp = hp
 	if flying:
-		collision_mask = 1     # voadores agora batem nas paredes e no chão (antes atravessavam o cenário)
+		collision_mask = 9     # voadores agora batem nas paredes e no chão (antes atravessavam o cenário)
 		home = pos
 
 	if kind != "portal":
@@ -223,6 +229,7 @@ func _physics_process(delta: float) -> void:
 	stun -= delta
 	retreat_t -= delta
 	dazed_t -= delta
+	pinned_t -= delta
 	flash = maxf(0.0, flash - delta * 6.0)
 	if burn_t > 0.0:
 		burn_t -= delta
@@ -310,17 +317,20 @@ func _walk(delta: float, dx: float, dy: float) -> void:
 				if kind == "boss":
 					_unstick(delta, dx, dy)
 				var reach := (half.x + 0.9) * (1.0 if kind != "boss" else 0.8)
+				var enraged := kind == "boss" and hp * 2 < max_hp
 				if absf(dx) < reach and absf(dy) < 2.0 * scale_f and attack_cd <= 0.0:
 					attacks += 1
-					if kind == "boss" and attacks % 3 == 0:
+					if kind == "boss" and attacks % (2 if enraged else 3) == 0:
 						state = "slam"
 						state_t = 0.0
 						velocity.y = 13.0
 						velocity.x = facing * 3.0
 					else:
 						state = "windup"
-						state_t = 0.55 if kind == "boss" else (0.3 if kind == "wolf" else 0.5)
+						state_t = (0.42 if enraged else 0.6) if kind == "boss" else (0.3 if kind == "wolf" else 0.5)
 						velocity.x = 0.0
+				elif attack_cd <= 0.0 and kind == "boss" and dy > 1.5 and absf(dx) < 9.0 and randf() < 0.03:
+					_ranged()          # herói em cima de uma laje: o Guardião atira orbes para cima
 				elif attack_cd <= 0.0 and absf(dx) > 3.5 and absf(dx) < 9.0 and absf(dy) < 2.0 and kind != "wolf" and _sees_player() and randf() < 0.02:
 					_ranged()
 				elif (absf(dx) > 12.0 or absf(dy) > 4.5) and kind != "boss":
@@ -344,8 +354,16 @@ func _walk(delta: float, dx: float, dy: float) -> void:
 				state_t += delta
 				if state_t > 0.15 and is_on_floor():
 					_shockwave()
+					# a espada fica cravada no chão: janela para atacar
+					state = "pinned"
+					pinned_t = 1.6
+					velocity.x = 0.0
+					_stunned_fx("PRESO!")
+			"pinned":
+				velocity.x = 0.0
+				if pinned_t <= 0.0:
 					state = "chase"
-					attack_cd = 1.2
+					attack_cd = 0.4
 		if kind == "wolf" and retreat_t > 0.0 and state == "chase":
 			velocity.x = -facing * 4.0
 	velocity.y = maxf(velocity.y - 40.0 * delta, -24.0)
@@ -381,7 +399,7 @@ func _strike() -> void:
 	var pl = game.player
 	var pc: Vector2 = pl.center()
 	if absf(pc.x - cx) < reach * 0.55 + pl.half.x and absf(pc.y - cy) < half.y + pl.half.y + 0.2:
-		pl.take_damage(damage, global_position.x, self)
+		pl.take_damage(damage, global_position.x, self, true, 1.0 if kind == "boss" else 0.25)   # o Guardião atordoa
 
 
 func _shockwave() -> void:
@@ -392,7 +410,7 @@ func _shockwave() -> void:
 	var pl = game.player
 	var ppos: Vector3 = pl.global_position
 	if pl.is_on_floor() and absf(ppos.x - global_position.x) < 4.2 and absf(ppos.y - global_position.y) < 1.0:
-		pl.take_damage(18, global_position.x, self, false)   # onda no chão: não dá para aparar, pule!
+		pl.take_damage(18, global_position.x, self, false, 1.3)   # onda no chão: não dá para aparar, pule! (atordoa)
 
 
 # ---------------------------------------------------------------- Voadores
@@ -486,8 +504,8 @@ func _steer(target: Vector3, speed: float, delta: float) -> void:
 
 func _contact() -> void:
 	var pl = game.player
-	if pl.dead:
-		return
+	if pl.dead or stun > 0.0 or pinned_t > 0.0:
+		return       # tonto ou preso no chão não machuca quem encosta: é a janela de ataque
 	var pc: Vector2 = pl.center()
 	var c := center()
 	if absf(pc.x - c.x) < half.x * 0.8 + pl.half.x and absf(pc.y - c.y) < half.y * 0.8 + pl.half.y:
@@ -503,6 +521,9 @@ func take_hit(dmg: int, dir: float, heavy: bool, crit: bool, soft := false) -> v
 	if dazed_t > 0.0 and not soft:
 		dmg = int(dmg * 1.5)
 		crit = true
+	if kind == "boss" and dazed_t <= 0.0 and pinned_t <= 0.0:
+		_blocked(dmg)
+		return
 	if not soft:
 		game.register_hit()
 	hp -= dmg
@@ -585,7 +606,7 @@ func _die(_dir: float, reward: bool) -> void:
 	if not death_frames.is_empty():
 		# cai para trás (para longe do golpe) e fica deitado no chão
 		corpse = true
-		collision_mask = 1                 # continua batendo no chão, mas o herói passa por cima
+		collision_mask = 1 if kind == "boss" else 9   # continua batendo no chão, mas o herói passa por cima
 		var away := signf(_dir) if absf(_dir) > 0.01 else float(-facing)
 		facing = -int(away) if away != 0.0 else facing      # de frente para quem o derrubou
 		velocity = Vector3(away * (2.5 if kind == "boss" else 4.0), 4.0 if not flying else 1.0, 0.0)
@@ -620,7 +641,10 @@ func _animate() -> void:
 		pivot.scale = Vector3.ONE
 	if burn_t > 0.0:
 		m = m.lerp(Color(2.0, 0.9, 0.4), 0.45)
-	if dazed_t > 0.0:
+	if kind == "boss" and state == "windup":
+		# aviso do golpe: brilho vermelho crescente — é a hora de aparar (F)
+		m = m.lerp(Color(2.4, 0.5, 0.5), clampf(1.0 - state_t / 0.6, 0.0, 1.0) * 0.7)
+	if dazed_t > 0.0 or pinned_t > 0.0:
 		m = m.lerp(Color(1.6, 1.5, 0.5), 0.35 + 0.25 * sin(t * 20.0))
 		pivot.rotation.z = sin(t * 18.0) * 0.12
 	elif kind != "portal":
@@ -631,11 +655,34 @@ func _animate() -> void:
 
 
 
+## Couraça de sombra do Guardião: o golpe mal arranha (20% do dano, faísca roxa, número cinza).
+func _blocked(dmg: int) -> void:
+	var d := maxi(1, int(round(dmg * BOSS_GUARD)))
+	hp -= d
+	var c := center()
+	Fx.damage_number(game.level_root, Vector3(c.x, c.y + half.y + 0.2, 0.6), str(d), Color("#9a90b8"), false)
+	Fx.burst(game.level_root, Vector3(c.x - facing * 0.2, c.y, 0.3), Color("#b89cff"), 8, 4.0, 0.25)
+	Som.play("parry", -12.0, 0.1, 0.7)
+	blocked_hits += 1
+	if blocked_hits == 3 or blocked_hits % 12 == 0:
+		game.hud.toast("A couraça de sombra protege o Guardião! Apare (F) o golpe dele, pule a onda do salto ou devolva o orbe.")
+	_update_bar()
+	if hp <= 0:
+		_die(0.0, true)
+
+
+## Guardião: janela de ataque (atordoado ou preso no chão).
+func vulnerable() -> bool:  # (usado pelos testes)
+	return kind != "boss" or dazed_t > 0.0 or pinned_t > 0.0
+
+
 ## Aparado pelo herói: perde o golpe, fica tonto e recebe +50% de dano por um tempo.
 func parried(duration: float) -> void:
 	if dead or kind == "portal" or kind == "dummy":
 		return
-	var d := duration * (0.45 if kind == "boss" else 1.0)
+	var d := 2.4 if kind == "boss" else duration
+	if kind == "boss":
+		_stunned_fx("ATORDOADO!")
 	stun = d
 	dazed_t = d + 0.4
 	state = "patrol" if flying or kind == "caster" else "chase"
@@ -665,3 +712,13 @@ func _unstick(delta: float, dx: float, dy: float) -> void:
 		velocity.y = 9.0
 		velocity.x = facing * 5.0
 		global_position.x += facing * 0.3
+
+
+## Guardião atordoado ou preso: aviso grande e estrelas girando sobre a cabeça.
+func _stunned_fx(text: String) -> void:
+	if "--bosslog" in OS.get_cmdline_user_args():
+		print("GUARDIAO %s hp=%d/%d bloqueados=%d frame=%d" % [text, hp, max_hp, blocked_hits, Engine.get_physics_frames()])
+	var c := center()
+	Fx.damage_number(game.level_root, Vector3(c.x, c.y + half.y + 0.8, 0.7), text, Color("#ffe36b"), true)
+	Fx.flash_light(game.level_root, Vector3(c.x, c.y + half.y, 1.0), Color("#ffe36b"), 4.0, 5.0, 0.3)
+	Som.play("special_ready", -4.0, 0.0, 0.8)

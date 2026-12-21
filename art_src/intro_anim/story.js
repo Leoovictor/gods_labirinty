@@ -1,0 +1,10 @@
+// Abertura do jogo (16:9): o templo do Oráculo visto do alto → os fogos dos quatro deuses do capítulo acendem → preto.
+// Feita a partir do comercial (comercial-labyrinth); renderizada por render.sh e tocada por scripts/intro.gd.
+export const DUR = 14.4;
+export const SHOTS = [
+  { id: 'wide', a: 0.0,  b: 6.0,  set: 'temple' },   // templo escuro, só o braseiro do Oráculo
+  { id: 'gods', a: 6.0,  b: 10.8, set: 'temple' },   // os quatro fogos acendem
+  { id: 'end',  a: 10.8, b: 14.4, set: 'temple' },   // templo aceso, a câmera sobe e escurece
+];
+export const T = { fires: [6.0, 7.2, 8.4, 9.6], out: 13.2 };
+export const shotAt = t => SHOTS.find(s => t >= s.a && t < s.b) || SHOTS[SHOTS.length - 1];

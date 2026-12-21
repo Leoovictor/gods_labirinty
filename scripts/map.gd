@@ -7,9 +7,9 @@ const Data = preload("res://scripts/data.gd")
 const Ui = preload("res://scripts/ui.gd")
 
 ## Pontos na arte do mapa (fração da imagem). 0 = encruzilhada onde Zeus chegou; 1..4 = fases.
-const NODES := [Vector2(0.138, 0.893), Vector2(0.60, 0.84), Vector2(0.598, 0.51), Vector2(0.646, 0.234), Vector2(0.885, 0.20)]
+const NODES_CH3 := [Vector2(0.138, 0.893), Vector2(0.60, 0.84), Vector2(0.598, 0.51), Vector2(0.646, 0.234), Vector2(0.885, 0.20)]
 ## Curvas da estrada entre o nó i e o i+1.
-const ROAD := [
+const ROAD_CH3 := [
 	[Vector2(0.287, 0.84), Vector2(0.49, 0.85)],
 	# 1 → 2: volta pela estrada de baixo até a bifurcação e sobe pela trilha até a forja (não corta o labirinto)
 	[Vector2(0.52, 0.85), Vector2(0.40, 0.845), Vector2(0.305, 0.815), Vector2(0.315, 0.75), Vector2(0.35, 0.70),
@@ -17,6 +17,18 @@ const ROAD := [
 	[Vector2(0.62, 0.36), Vector2(0.70, 0.30)],
 	[Vector2(0.78, 0.21)],
 ]
+## Capítulo 1 (world_map_brasil): samaúma da chegada → Mata dos Ecos (fogueira) → Rio Encantado → Clareira da Lua → Morada do Trovão.
+const NODES_CH1 := [Vector2(0.125, 0.885), Vector2(0.59, 0.85), Vector2(0.52, 0.545), Vector2(0.58, 0.245), Vector2(0.865, 0.24)]
+const ROAD_CH1 := [
+	[Vector2(0.21, 0.87), Vector2(0.30, 0.845), Vector2(0.37, 0.80), Vector2(0.42, 0.775), Vector2(0.49, 0.82)],
+	# a fogueira do Curupira fica fora da estrada: volta até a estrada e sobe até o rio
+	[Vector2(0.49, 0.82), Vector2(0.42, 0.75), Vector2(0.41, 0.69), Vector2(0.43, 0.63), Vector2(0.465, 0.585)],
+	[Vector2(0.45, 0.56), Vector2(0.38, 0.51), Vector2(0.37, 0.45), Vector2(0.39, 0.39), Vector2(0.385, 0.34), Vector2(0.43, 0.295), Vector2(0.50, 0.275)],
+	[Vector2(0.62, 0.29), Vector2(0.68, 0.29), Vector2(0.74, 0.26), Vector2(0.77, 0.22)],
+]
+var NODES: Array = NODES_CH3 if Data.CURRENT_CHAPTER == 3 else NODES_CH1
+var ROAD: Array = ROAD_CH3 if Data.CURRENT_CHAPTER == 3 else ROAD_CH1
+
 const WALK_SPEED := 300.0
 
 var state
@@ -86,7 +98,8 @@ func _node_pos(i: int) -> Vector2:
 
 
 func _build() -> void:
-	map_rect = Ui.pixel_rect(Art.tex("world_map"))
+	var map_name := "world_map" if Data.CURRENT_CHAPTER == 3 or not ResourceLoader.exists("res://assets/world_map_brasil.png") else "world_map_brasil"
+	map_rect = Ui.pixel_rect(Art.tex(map_name))
 	map_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	map_rect.stretch_mode = TextureRect.STRETCH_SCALE
 	add_child(map_rect)

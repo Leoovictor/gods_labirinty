@@ -99,18 +99,18 @@ func rescue(god: String) -> void:
 	rescued.append(god)
 	if "--autoplay" in OS.get_cmdline_user_args():
 		print("RESGATE ", god, " frame ", Engine.get_frames_drawn())
-	match god:
-		"xango":
-			bolt_unlocked = true
-			unlocked_heroes.append("xango")
-		"ogum":
-			bonus_hp += 20
-			unlocked_heroes.append("ogum")
-		"iansa":
-			special_rate = 1.5
-			unlocked_heroes.append("iansa")
-		"oxala":
-			unlocked_heroes.append("oxala")
+	# presente da fase (Data.PHASES[i]["gift"]) e o deus vira herói jogável
+	for ph in Data.PHASES:
+		if ph["god"] == god:
+			match String(ph.get("gift", "")):
+				"bolt":
+					bolt_unlocked = true
+				"hp":
+					bonus_hp += 20
+				"special":
+					special_rate = 1.5
+	if Data.HEROES.has(god) and not god in unlocked_heroes:
+		unlocked_heroes.append(god)
 	save_game()
 
 

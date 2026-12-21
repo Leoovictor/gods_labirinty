@@ -1,5 +1,5 @@
 extends Node3D
-## LABYRINTH OF THE GODS (HD-2D) — uma FASE do Capítulo 1 (a terra dos Orixás).
+## LABYRINTH OF THE GODS (HD-2D) — uma FASE do capítulo em jogo (Data.PHASES).
 ## Monta tudo por código: ambiente HD-2D (luz, bloom, névoa, profundidade de campo),
 ## labirinto sorteado, herói, inimigos, câmera, golpes, especiais, hit-stop e a prisão do deus da fase.
 ## Fluxo: tela inicial → mapa → ESTA FASE → deus libertado → diálogo → mapa.
@@ -33,7 +33,7 @@ var portal_hint_shown := false
 var god_sprite: Sprite3D
 var god_frames: Array = []
 var phase_info: Dictionary
-var god_id := "xango"
+var god_id := ""
 var leaving := false
 var tutorial := false          # Fase 0: treino com o Oráculo
 var signs: Array = []          # [{"pos", "id", "done"}]
@@ -377,10 +377,11 @@ func _add_block(c0: int, c1: int, r: int, ch: String) -> void:
 	if ch == "#":
 		_box(Vector3(x, top - 0.5, -0.5), Vector3(w, 1.0, 4.0), mat_stone, true)
 	else:
-		_box(Vector3(x, top - 0.25, -0.4), Vector3(w, 0.5, 2.2), mat_marble, true)
+		# lajes na camada 4 (valor 8): todos batem nelas, menos o Guardião, que é alto demais e ficava preso embaixo
+		_box(Vector3(x, top - 0.25, -0.4), Vector3(w, 0.5, 2.2), mat_marble, true, 8)
 
 
-func _box(center: Vector3, size: Vector3, mat: Material, collide: bool) -> MeshInstance3D:
+func _box(center: Vector3, size: Vector3, mat: Material, collide: bool, layer := 1) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -390,6 +391,7 @@ func _box(center: Vector3, size: Vector3, mat: Material, collide: bool) -> MeshI
 	level_root.add_child(mi)
 	if collide:
 		var sb := StaticBody3D.new()
+		sb.collision_layer = layer
 		sb.position = center
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
@@ -1043,7 +1045,7 @@ func special_wind(p) -> void:
 	for k in 4:
 		var ring := MeshInstance3D.new()
 		ring.mesh = Fx.arc_mesh(0.3 + k * 0.22, 0.42 + k * 0.24, 0.0, TAU * 0.8, 18)
-		var m := Fx.glow_mat(Color("#ffe6c4") if k % 2 == 0 else Color("#ffb26b"), 2.4)
+		var m := Fx.glow_mat(p.fx_color.lightened(0.55) if k % 2 == 0 else p.fx_color, 2.4)
 		ring.material_override = m
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ring.position.y = 0.3 + k * 0.55
@@ -1072,7 +1074,7 @@ func special_wind(p) -> void:
 		for m in mats:
 			m.set_shader_parameter("fade", f), 1.0, 0.0, 0.25)
 	tw.tween_callback(tornado.queue_free)
-	Fx.burst(level_root, start + Vector3(0, 1, 0.3), Color("#ffe6c4"), 40, 6.0, 0.6)
+	Fx.burst(level_root, start + Vector3(0, 1, 0.3), p.fx_color.lightened(0.55), 40, 6.0, 0.6)
 
 
 ## Oxalá · Luz da Criação: cúpula de luz que cura o herói e fere todos os vilões por perto.
@@ -1085,7 +1087,7 @@ func special_light(p) -> void:
 	sm.radius = 1.0
 	sm.height = 2.0
 	dome.mesh = sm
-	var mat := Fx.glow_mat(Color("#fffbe8"), 1.2)
+	var mat := Fx.glow_mat(p.fx_color.lightened(0.8), 1.2)
 	dome.material_override = mat
 	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	dome.position = c + Vector3(0, 0.6, 0)
@@ -1096,8 +1098,8 @@ func special_light(p) -> void:
 	tw.tween_property(dome, "scale", Vector3(7.0, 5.0, 2.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_method(func(v: float): mat.set_shader_parameter("fade", v), 1.0, 0.0, 0.7)
 	tw.chain().tween_callback(dome.queue_free)
-	Fx.flash_light(level_root, c + Vector3(0, 1.5, 1.5), Color("#fffbe8"), 10.0, 12.0, 0.6)
-	Fx.burst(level_root, c + Vector3(0, 1.0, 0.3), Color("#ffffff"), 60, 7.0, 0.8)
+	Fx.flash_light(level_root, c + Vector3(0, 1.5, 1.5), p.fx_color.lightened(0.8), 10.0, 12.0, 0.6)
+	Fx.burst(level_root, c + Vector3(0, 1.0, 0.3), p.fx_color.lightened(0.9), 60, 7.0, 0.8)
 	shake = maxf(shake, 0.7)
 	for e in enemies.duplicate():
 		if not is_instance_valid(e) or e.dead:
@@ -1114,9 +1116,9 @@ func special_quake(p) -> void:
 	var c: Vector3 = p.global_position
 	for dir in [-1, 1]:
 		for k in 4:
-			spawn_slash(c + Vector3(dir * (0.8 + k * 1.3), 0.4, 0.35), dir, 2, Color("#ff7a3d") if k % 2 == 0 else Color("#ffd36b"), 1.0 + k * 0.2)
-	Fx.flash_light(level_root, c + Vector3(0, 1.2, 1.2), Color("#ff7a3d"), 9.0, 10.0, 0.4)
-	Fx.burst(level_root, c + Vector3(0, 0.3, 0.3), Color("#ff9a4a"), 60, 9.0, 0.7)
+			spawn_slash(c + Vector3(dir * (0.8 + k * 1.3), 0.4, 0.35), dir, 2, p.fx_color if k % 2 == 0 else p.fx_color.lightened(0.45), 1.0 + k * 0.2)
+	Fx.flash_light(level_root, c + Vector3(0, 1.2, 1.2), p.fx_color, 9.0, 10.0, 0.4)
+	Fx.burst(level_root, c + Vector3(0, 0.3, 0.3), p.fx_color.lightened(0.2), 60, 9.0, 0.7)
 	for e in enemies.duplicate():
 		if not is_instance_valid(e) or e.dead:
 			continue
@@ -1179,6 +1181,10 @@ func _update_enemy_shots(delta: float) -> void:
 				if is_instance_valid(e) and not e.dead:
 					var ec: Vector2 = e.center()
 					if absf(ec.x - n.position.x) < e.half.x + 0.3 and absf(ec.y - n.position.y) < e.half.y + 0.3:
+						if e.kind == "boss" and not e.dead:
+							e.dazed_t = maxf(e.dazed_t, 1.6)      # o próprio orbe abre a couraça
+							e.stun = maxf(e.stun, 1.2)
+							e._stunned_fx("ATORDOADO!")
 						e.take_hit(int(sh["dmg"]) * 2, signf(v.x), true, true)
 						if "--autoplay" in OS.get_cmdline_user_args():
 							print("TIRO DEVOLVIDO ACERTOU %s" % e.kind)
@@ -1257,6 +1263,10 @@ func register_hit() -> void:
 
 func on_player_hurt() -> void:
 	combo = 0
+	if "--bosslog" in OS.get_cmdline_user_args() and boss_visible:
+		print("ZEUS ATINGIDO pelo Guardião (estado %s, parry_t=%.2f, cd=%.2f, chão=%s) frame=%d" % [boss.state, player.parry_t, player.parry_cd, player.is_on_floor(), Engine.get_physics_frames()])
+	if "--bossunder" in OS.get_cmdline_user_args():
+		print("HEROI ATINGIDO frame=%d" % Engine.get_physics_frames())
 
 
 func on_parry(p, source) -> void:
@@ -1677,10 +1687,10 @@ func _make_decor(base: Vector3, z: float) -> void:
 func thunder_hop(p) -> void:
 	var at: Vector3 = p.global_position
 	Som.play("double_jump")
-	Fx.burst(level_root, at + Vector3(0, 0.2, 0.3), Color("#ff7a3d"), 26, 5.0, 0.4)
-	Fx.flash_light(level_root, at + Vector3(0, 0.4, 1.0), Color("#ffb070"), 4.0, 4.0, 0.2)
-	spawn_slash(at + Vector3(0, 0.1, 0.3), 1, 2, Color("#ff7a3d"), 1.1)
-	spawn_slash(at + Vector3(0, 0.1, 0.3), -1, 2, Color("#ff7a3d"), 1.1)
+	Fx.burst(level_root, at + Vector3(0, 0.2, 0.3), p.fx_color, 26, 5.0, 0.4)
+	Fx.flash_light(level_root, at + Vector3(0, 0.4, 1.0), p.fx_color.lightened(0.3), 4.0, 4.0, 0.2)
+	spawn_slash(at + Vector3(0, 0.1, 0.3), 1, 2, p.fx_color, 1.1)
+	spawn_slash(at + Vector3(0, 0.1, 0.3), -1, 2, p.fx_color, 1.1)
 	shake = maxf(shake, 0.3)
 	for e in enemies.duplicate():
 		if is_instance_valid(e) and not e.dead and e.global_position.distance_to(at) < 2.2:
@@ -2098,6 +2108,48 @@ func spawn_hero_slash(hero: String, pos: Vector3, dir: int, step: int, size := 1
 					wave.rotation.z = 0.0
 					var tw := wave.create_tween()
 					tw.tween_property(wave, "position:x", wave.position.x + side * 1.6, 0.3)
+		"tupa":
+			# trovão de Tupã: crescente amarelo largo com raios na borda; o 3º golpe estoura no chão
+			_arc_fx(pos, dir, step, Color("#ffe36b"), 0.6, 1.3, 1.25, 4.5, size * (1.25 if step == 2 else 1.05))
+			_arc_fx(pos, dir, step, Color("#fffbe0"), 1.15, 1.3, 1.25, 5.0, size * (1.25 if step == 2 else 1.05))
+			for i in (3 if step < 2 else 6):
+				var a := lerpf(-1.1, 1.1, (i + 0.5) / (3.0 if step < 2 else 6.0)) * (-1.0 if step == 1 else 1.0)
+				var r := (1.15 if step < 2 else 1.6) * size
+				_zap_spark(pos + Vector3(cos(a) * r * dir, sin(a) * r, 0.05), Color("#ffe36b"))
+			if step == 2:
+				Fx.burst(level_root, pos + Vector3(dir * 0.9, -0.7, 0.1), Color("#ffe36b"), 24, 6.0, 0.4)
+				shake = maxf(shake, 0.3)
+			Fx.flash_light(level_root, pos + Vector3(dir * 0.6, 0, 0.6), Color("#ffe36b"), 3.0 if step < 2 else 6.0, 4.0, 0.12)
+		"jaci":
+			# lua: crescente prateado fino e elegante; o 3º golpe desenha a lua cheia inteira
+			if step == 2:
+				_arc_fx(pos, dir, 0, Color("#f2f0ff"), 1.2, 1.42, 3.14, 3.5, size, 0.3).rotation.z = 0.0
+				_arc_fx(pos, dir, 0, Color("#b9a8ff"), 1.42, 1.5, 3.14, 2.5, size, 0.3).rotation.z = 0.0
+			else:
+				_arc_fx(pos, dir, step, Color("#f2f0ff"), 0.9, 1.22, 1.35, 3.8, size)
+				_arc_fx(pos, dir, step, Color("#b9a8ff"), 1.22, 1.3, 1.35, 2.5, size)
+			Fx.burst(level_root, pos + Vector3(dir * 0.9, 0.0, 0.1), Color("#e8e2ff"), 8 if step < 2 else 18, 2.5, 0.5)
+		"iara":
+			# água: duas lâminas de água azul-esverdeada com respingos; o 3º golpe vira um redemoinho
+			if step == 2:
+				for k in 3:
+					var ring := _arc_fx(pos + Vector3(0, -0.5 + k * 0.4, 0), dir, 0, Color("#7ff8e0"), 0.6 + k * 0.15, 0.74 + k * 0.15, 3.14, 2.8, size, 0.32)
+					ring.rotation.x = 1.25
+					ring.create_tween().tween_property(ring, "rotation:y", ring.rotation.y + dir * 5.0, 0.32)
+			else:
+				_arc_fx(pos, dir, step, Color("#2fc8c0"), 0.7, 1.15, 1.3, 3.5, size)
+				_arc_fx(pos + Vector3(dir * 0.15, 0, 0), dir, step, Color("#c8fff4"), 1.05, 1.15, 1.2, 4.0, size)
+			Fx.burst(level_root, pos + Vector3(dir * 0.9, -0.1, 0.1), Color("#8ff0ff"), 12 if step < 2 else 24, 4.0, 0.45)
+		"curupira":
+			# mata e fogo: arco verde rápido com folhas; o 3º golpe solta um anel de fogo
+			_arc_fx(pos, dir, step, Color("#7ae05a"), 0.75, 1.05, 1.3, 3.2, size * 0.95, 0.15)
+			_arc_fx(pos, dir, step, Color("#ff6a3d"), 1.0, 1.08, 1.3, 4.0, size * 0.95, 0.15)
+			Fx.burst(level_root, pos + Vector3(dir * 0.8, 0.0, 0.1), Color("#5fc84a"), 8, 3.5, 0.5)
+			if step == 2:
+				var fire := _arc_fx(pos + Vector3(0, -0.75, 0), dir, 0, Color("#ff7a3d"), 0.9, 1.15, 3.14, 4.0, size, 0.3)
+				fire.rotation.z = 0.0
+				fire.rotation.x = 1.3
+				Fx.burst(level_root, pos + Vector3(0, -0.7, 0.1), Color("#ffb03d"), 20, 4.5, 0.4)
 		_:
 			spawn_slash(pos, dir, step, Color(0, 0, 0, 0), size)
 

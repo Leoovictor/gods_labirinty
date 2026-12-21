@@ -55,6 +55,8 @@ var bolt_cd := 0.0
 var iframes := 0.0
 var hurt_t := 0.0
 var stagger_t := 0.0
+var dizzy_t := 0.0                 # atordoado por golpe do Guardião: estrelas girando sobre a cabeça
+var dizzy_fx_t := 0.0
 var anim_t := 0.0
 var afterimage_t := 0.0
 var squash := Vector2.ZERO
@@ -78,6 +80,9 @@ const SPECIAL_ANIM := 0.6
 var throw_t := 0.0
 
 var hero_id := "zeus"
+var passive_kit := "zeus"         # mecânica do passivo (herói de origem): glide, pulo duplo, armadura, 2 dashes no ar, cura
+var special_kit := "zeus"         # mecânica do especial: tempestade, terremoto, vento, luz, investida
+var fx_color := Color("#7ff8f0")  # cor dos efeitos do especial
 var hero: Dictionary
 var run_speed := 7.5
 var dmg_mult := 1.0
@@ -113,12 +118,15 @@ func setup(g, pos: Vector3) -> void:
 	run_speed = float(hero["speed"])
 	dmg_mult = float(hero["damage"])
 	hero_color = Color(hero["color"])
+	passive_kit = String(hero.get("passive_kit", hero_id))
+	special_kit = String(hero.get("special_kit", hero_id))
+	fx_color = Color(hero.get("fx", hero["color"]))
 	max_hp = game.state.max_hp()
 	hp = max_hp
 	position = pos
 	safe_pos = pos
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 9          # 1 = pedra, 8 = lajes de mármore
 	axis_lock_linear_z = true
 	floor_snap_length = 0.25
 	var shape := CollisionShape3D.new()
@@ -183,6 +191,13 @@ func _physics_process(delta: float) -> void:
 	iframes -= delta
 	hurt_t -= delta
 	stagger_t -= delta
+	dizzy_t -= delta
+	if dizzy_t > 0.0:
+		dizzy_fx_t -= delta
+		if dizzy_fx_t <= 0.0:
+			dizzy_fx_t = 0.08
+			var a := anim_t * 9.0
+			Fx.burst(game.level_root, global_position + Vector3(cos(a) * 0.35, 1.75, 0.4 + sin(a) * 0.2), Color("#ffe36b"), 1, 0.3, 0.25)
 	combo_reset_t -= delta
 	parry_t -= delta
 	parry_cd -= delta
@@ -243,7 +258,7 @@ func _physics_process(delta: float) -> void:
 			game.hud.toast("Especial carregando: %d%%. Acerte e derrote vilões!" % int(special))
 
 	# --- Dash (atravessa inimigos, invencível durante o dash)
-	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and stagger_t <= 0.0 and (is_on_floor() or air_dashes < (2 if hero_id == "iansa" else 1)):
+	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and stagger_t <= 0.0 and (is_on_floor() or air_dashes < (2 if passive_kit == "iansa" else 1)):
 		if absf(input_x) > 0.1:
 			facing = 1 if input_x > 0.0 else -1
 		dash_t = DASH_TIME
@@ -337,7 +352,7 @@ func _physics_process(delta: float) -> void:
 		# poeira ao sair do chão + faíscas da cor do herói
 		Fx.dust(game.level_root, global_position + Vector3(0, 0.08, 0.3), 10, 3.2, Color("#d9c7a0"), 0.25)
 		Fx.burst(game.level_root, global_position + Vector3(0, 0.15, 0.3), hero_color, 6, 2.5, 0.3)
-	elif jump_buf > 0.0 and hero_id == "xango" and not double_used and not is_on_floor() and stagger_t <= 0.0 and not slam:
+	elif jump_buf > 0.0 and passive_kit == "xango" and not double_used and not is_on_floor() and stagger_t <= 0.0 and not slam:
 		# Salto do Trovão: pulo duplo com estrondo
 		double_used = true
 		jump_buf = 0.0
@@ -347,7 +362,7 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_released("jump") and velocity.y > 0.0:
 		velocity.y *= 0.45
 	# Planar (Zeus): segurando o pulo enquanto cai, desce devagar numa nuvem
-	gliding = hero_id == "zeus" and not is_on_floor() and velocity.y < 0.0 and Input.is_action_pressed("jump") \
+	gliding = passive_kit == "zeus" and not is_on_floor() and velocity.y < 0.0 and Input.is_action_pressed("jump") \
 		and not slam and attack_step < 0 and stagger_t <= 0.0
 	if gliding:
 		velocity.y = maxf(velocity.y, -2.6)
@@ -357,12 +372,12 @@ func _physics_process(delta: float) -> void:
 			Fx.dust(game.level_root, global_position + Vector3(-facing * 0.2, -0.05, 0.2), 4, 1.4, Color("#c9d4ff"), -0.6)
 	# Paz Interior (Oxalá): regenera fora de perigo
 	since_hurt += delta
-	if hero_id == "oxala" and since_hurt > 4.0 and hp < max_hp:
+	if passive_kit == "oxala" and since_hurt > 4.0 and hp < max_hp:
 		regen_t += delta
 		if regen_t >= 1.5:
 			regen_t = 0.0
 			hp = mini(max_hp, hp + 2)
-			Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.3), Color("#f4f8ff"), 6, 1.5, 0.5)
+			Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.3), hero_color.lightened(0.5), 6, 1.5, 0.5)
 
 	var g := GRAVITY
 	if attack_step >= 0 and not is_on_floor() and velocity.y < 0.0:
@@ -402,7 +417,7 @@ func _start_attack(step: int, input_x: float) -> void:
 		facing = 1 if input_x > 0.0 else -1
 	velocity.x = facing * (3.5 if step < 2 else 7.0)
 	squash = Vector2(0.12, -0.06)
-	Som.play("swing%d" % (step + 1), -2.0, 0.08, 0.85 if hero_id == "ogum" or hero_id == "xango" else 1.0)
+	Som.play("swing%d" % (step + 1), -2.0, 0.08, 0.85 if hero_id in ["ogum", "xango", "tupa"] else (1.15 if hero_id == "curupira" else 1.0))
 
 
 func _do_hit() -> void:
@@ -458,7 +473,7 @@ func _do_special() -> void:
 	iframes = maxf(iframes, 0.6)
 	attack_step = -1
 	game.hud.banner(String(hero["special"]).to_upper(), "")
-	match hero_id:
+	match special_kit:
 		"xango":
 			game.special_quake(self)
 		"iansa":
@@ -498,7 +513,8 @@ func _update_charge(delta: float) -> void:
 	_animate(delta)
 
 
-func take_damage(amount: int, from_x: float, source = null, parryable := true) -> void:
+## stun_time: quanto tempo o herói fica atordoado sem agir (o Guardião atordoa por ~1 s).
+func take_damage(amount: int, from_x: float, source = null, parryable := true, stun_time := 0.25) -> void:
 	if dead or game.game_over:
 		return
 	if parryable and parry_t > 0.0:
@@ -509,18 +525,21 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true) -
 	game.on_player_hurt()
 	since_hurt = 0.0
 	Som.play("hurt")
-	if hero_id == "ogum":
+	if passive_kit == "ogum":
 		amount = maxi(1, int(round(amount * 0.75)))     # Pele de Ferro
 	hp = maxi(0, hp - amount)
 	iframes = 0.9
 	hurt_t = 0.9
-	stagger_t = 0.25
+	stagger_t = stun_time
+	if stun_time > 0.5:
+		dizzy_t = stun_time
+		Fx.damage_number(game.level_root, global_position + Vector3(0, 2.3, 0.6), "ATORDOADO", Color("#ffe36b"), false)
 	attack_step = -1
 	dash_t = 0.0
 	var dir := signf(global_position.x - from_x)
 	if dir == 0.0:
 		dir = -facing
-	velocity = Vector3(dir * 8.0, 6.5, 0.0) if hero_id != "ogum" else Vector3(dir * 2.5, 2.0, 0.0)
+	velocity = Vector3(dir * 8.0, 6.5, 0.0) if passive_kit != "ogum" else Vector3(dir * 2.5, 2.0, 0.0)
 	Fx.damage_number(game.level_root, global_position + Vector3(0, 1.9, 0.6), str(amount), Color("#ff5a5a"), true)
 	Fx.burst(game.level_root, global_position + Vector3(0, 0.8, 0.3), Color("#ff5a5a"), 14, 4.0, 0.4)
 	game.shake = maxf(game.shake, 0.6)

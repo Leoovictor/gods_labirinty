@@ -1,5 +1,5 @@
 extends Control
-## TELA INICIAL: título, Zeus e os Orixás, menu Novo jogo / Continuar / Sair.
+## TELA INICIAL: título, Zeus e os deuses do capítulo, menu Novo jogo / Continuar / Sair.
 ## Novo jogo → abertura (diálogo) → mapa. Continuar → mapa com o progresso salvo.
 ## Testes: `-- --level --phase=2` vai direto para uma fase; `-- --autoplay` joga o fluxo inteiro sozinho.
 
@@ -49,8 +49,10 @@ func _build() -> void:
 	back.color = Color("#070914")
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(back)
-	# Arte da tela inicial gerada com o ChatGPT (art_src/title): Zeus e os quatro Orixás diante do portal.
-	bg = Ui.pixel_rect(Art.tex("title_art"))
+	# Arte da tela inicial gerada com o ChatGPT: capítulo 1 = Zeus e os deuses do Brasil (art_src/brasil);
+	# capítulo 3 = Zeus e os quatro Orixás (art_src/title).
+	var art_name := "title_art" if Data.CURRENT_CHAPTER == 3 or not ResourceLoader.exists("res://assets/title_art_brasil.png") else "title_art_brasil"
+	bg = Ui.pixel_rect(Art.tex(art_name))
 	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	bg.size = Vector2(1280, 720) * 1.06
 	add_child(bg)

@@ -49,6 +49,20 @@ func _think(delta: float) -> void:
 		if Engine.get_physics_frames() % 30 == 0:
 			print("BOSS y=%.2f x=%.2f | heroi x=%.2f" % [game.boss.global_position.y, game.boss.global_position.x, pl.global_position.x])
 		return
+	if "--bossunder" in OS.get_cmdline_user_args() and game.boss != null and is_instance_valid(game.boss):
+		# teste: herói parado embaixo da laje da esquerda da arena; o Guardião precisa chegar até ele
+		if t < 0.1:
+			pl.global_position = Vector3(game.final_col + 4.5, 1.5, 0.0)
+			game.boss.global_position = Vector3(game.final_col + 12.0, 2.0, 0.0)
+			game.boss.aggro = true
+			game.boss.state = "chase"
+		pl.hp = pl.max_hp
+		if Engine.get_physics_frames() % 30 == 0:
+			print("BOSS x=%.2f y=%.2f estado=%s | heroi x=%.2f y=%.2f | dist=%.2f" % [game.boss.global_position.x, game.boss.global_position.y,
+				game.boss.state, pl.global_position.x, pl.global_position.y, absf(game.boss.global_position.x - pl.global_position.x)])
+		return
+	if "--hurtlog" in OS.get_cmdline_user_args() and pl.hurt_t > 0.85:
+		print("HEROI ATINGIDO frame=%d" % Engine.get_physics_frames())
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
 	var p: Vector3 = pl.global_position
@@ -56,7 +70,7 @@ func _think(delta: float) -> void:
 		# teste: os cinco efeitos C lado a lado (linha de cima golpes 1-2, linha de baixo golpe 3)
 		var fr := Engine.get_physics_frames()
 		if fr % 20 == 0:
-			var hs := ["zeus", "xango", "ogum", "iansa", "oxala"]
+			var hs := ["zeus", "curupira", "iara", "jaci", "tupa"] if "--ch1" in OS.get_cmdline_user_args() else ["zeus", "xango", "ogum", "iansa", "oxala"]
 			for i in hs.size():
 				var bx: float = game.cam_focus.x - 6.0 + i * 3.0
 				game.spawn_hero_slash(hs[i], Vector3(bx, p.y + 3.4, 0.35), 1, (fr / 20) % 2)
@@ -169,6 +183,10 @@ func _think(delta: float) -> void:
 		best = absf(b.center().x - p.x)
 		if best >= 2.2:
 			Input.action_press("move_right" if b.center().x > p.x else "move_left")
+	if b != null and is_instance_valid(b) and not b.dead and b.state == "slam" and b.velocity.y < -2.0 and pl.is_on_floor() \
+			and absf(b.global_position.x - p.x) < 5.0 and jump_hold <= 0.0:
+		Input.action_press("jump")     # pula a onda de choque do salto do Guardião
+		jump_hold = 0.5
 	if nearest != null and best < 2.2:
 		var c2: Vector2 = nearest.center()
 		target_dir = signf(c2.x - p.x)
@@ -185,7 +203,13 @@ func _think(delta: float) -> void:
 			attack_t = 0.12
 		if pl.special >= pl.SPECIAL_MAX:
 			Input.action_press("special")
-		if nearest.state == "windup" and best < 1.6:
+		if nearest == b and b.state == "windup" and best < 3.0:
+			# o padrão do Guardião: apara quando ele brilha vermelho (fim da preparação do golpe)
+			if b.state_t < 0.14 and pl.parry_cd <= 0.0:
+				Input.action_press("parry")
+				if "--bosslog" in OS.get_cmdline_user_args():
+					print("BOT apara o Guardião")
+		elif nearest.state == "windup" and best < 1.6:
 			Input.action_press("dash")
 	else:
 		Input.action_press("move_right")

@@ -16,3 +16,7 @@ art_src/**/*_20[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].png
 # Sistema
 .DS_Store
 __pycache__/
+
+# abertura: quadros e vídeo intermediários (o resultado fica em assets/intro.ogv)
+art_src/intro_anim/out/
+art_src/intro_anim/music/

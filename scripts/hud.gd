@@ -1,5 +1,5 @@
 extends CanvasLayer
-## HUD: vida, dracmas, Raio de Xangô, barra do chefe, falas com retrato, faixas de título e vinheta.
+## HUD: vida, dracmas, raio, barra do chefe, falas com retrato, faixas de título e vinheta.
 ## Paleta da identidade visual do jogo (índigo, bronze, ouro, turquesa, creme).
 
 const GOLD := Color("#f4b537")
@@ -467,7 +467,7 @@ func _process(delta: float) -> void:
 		var lt: TextureRect = lives_box.get_child(i)
 		lt.texture = Art.tex("life_full" if i < st.lives else "life_empty")
 	_update_interact()
-	var bname := "Raio de Xangô" if st.bolt_unlocked else "Raio"
+	var bname := "Raio afiado" if st.bolt_unlocked else "Raio"
 	if pl.bolt_cd > 0.0:
 		bolt_label.text = "K · %s (%.1fs)" % [bname, pl.bolt_cd]
 		bolt_label.modulate = Color(1, 1, 1, 0.75)

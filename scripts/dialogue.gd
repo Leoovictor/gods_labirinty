@@ -102,7 +102,9 @@ func _advance() -> void:
 	var who: String = l["who"]
 	if l.has("bg"):
 		var b: String = l["bg"]
-		bg.texture = Art.tex("world_map" if b == "freed" else b)
+		if b == "freed":       # "freed" = o mapa do capítulo em jogo
+			b = "world_map" if Data.CURRENT_CHAPTER == 3 or not ResourceLoader.exists("res://assets/world_map_brasil.png") else "world_map_brasil"
+		bg.texture = Art.tex(b)
 	elif bg.texture == null:
 		bg.texture = Art.tex("world_map")
 	# Zeus fala da esquerda; deuses e outros heróis, da direita. O narrador não tem retrato.
