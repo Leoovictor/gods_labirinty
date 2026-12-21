@@ -2,11 +2,10 @@ extends RefCounted
 ## DADOS DO CAPÍTULO 1: fases, deuses aprisionados (falas de Story.swift) e heróis jogáveis.
 ## Cada fala é [quem, texto, expressão opcional]; quem = "narrador" (o Oráculo), "zeus" ou o id de um deus/herói.
 ##
-## O NARRADOR É O ORÁCULO: uma figura encapuzada, sem rosto visível, que guarda o Templo do Oráculo, acima das nuvens,
-## num lugar que não pertence a nenhum panteão. No poço de água parada do templo, ele vê todos os mundos.
-## O juramento dele: ver tudo e nunca interferir, apenas contar. Quando a sombra rachou o céu entre o Olimpo e a terra
-## dos Orixás, o poço mostrou tudo, e o Oráculo começou a narrar. Ele sabe mais do que diz (a quem a sombra obedece,
-## por que nunca mostra o rosto): ganchos guardados para os próximos capítulos.
+## O NARRADOR É O ORÁCULO: uma figura encapuzada que guarda o Templo do Oráculo, acima das nuvens, num lugar que não
+## pertence a nenhum panteão. Pelo poço de água parada do templo ele observa todos os mundos e zela pelo equilíbrio entre
+## eles. Quando uma fenda se abriu entre os universos (o Olimpo e a terra dos Orixás), o poço mostrou tudo, e o Oráculo
+## começou a narrar. Ele não deixa o templo e sabe mais do que diz (a quem a sombra obedece): gancho para os próximos capítulos.
 
 const PHASES := [
 	{"name": "Labirinto de Pedra", "god": "xango", "boss_hp": 1.0, "torch": "#ff9a4a"},
@@ -162,13 +161,13 @@ const TALK := {"narrador": "oracle_portrait", "zeus": "zeus_portrait", "xango": 
 ## Expressões do Oráculo: "happy" = visão (luz turquesa no capuz), "shout" = aviso (luz violeta).
 const INTRO := [
 	{"who": "narrador", "bg": "scene_oracle", "text": "Há eras eu guardo este templo, acima das nuvens, num lugar que não pertence a nenhum panteão."},
-	{"who": "narrador", "bg": "scene_oracle", "text": "Não tenho nome. Ninguém vê meu rosto. Fiz um único juramento: ver tudo e nunca interferir. Apenas contar."},
-	{"who": "narrador", "bg": "scene_vision", "face": "happy", "text": "Mas esta noite a água do poço tremeu... e me mostrou uma rachadura entre dois mundos."},
+	{"who": "narrador", "bg": "scene_oracle", "text": "Sou o Oráculo. Pelas águas deste poço observo todos os mundos e zelo para que cada um siga em equilíbrio, no seu próprio curso."},
+	{"who": "narrador", "bg": "scene_vision", "face": "happy", "text": "Mas esta noite a água do poço tremeu... e me mostrou uma fenda se abrindo entre os universos."},
 	{"who": "narrador", "bg": "scene_portal", "text": "No Monte Olimpo, um portal se abriu. Zeus, certo de que nada poderia ameaçá-lo, atravessou."},
 	{"who": "narrador", "bg": "scene_world", "text": "Do outro lado ficava a terra dos Orixás. E o céu de lá já estava rachado."},
 	{"who": "narrador", "bg": "scene_shadow", "face": "shout", "text": "Uma sombra atravessou junto com ele. Abriu portais para outros mundos, trouxe vilões de mitologias distantes e aprisionou os deuses daqui."},
 	{"who": "zeus", "bg": "scene_shadow", "face": "shout", "text": "Draugrs, lobos de gelo, feiticeiras... nada disso pertence a esta terra."},
-	{"who": "narrador", "bg": "scene_oracle", "text": "Eu não posso intervir. Mas posso narrar... e você, que me escuta, pode guiar os passos dele."},
+	{"who": "narrador", "bg": "scene_oracle", "text": "Não posso deixar o templo. Mas posso guiar... e você, que me escuta, pode conduzir os passos dele."},
 	{"who": "narrador", "bg": "scene_alliance", "face": "happy", "text": "Atravesse os labirintos, destrua os portais e liberte os deuses. Estarei observando pelo poço."},
 ]
 

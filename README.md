@@ -52,8 +52,8 @@ O diálogo leva de volta ao mapa, com a próxima fase liberada.
 
 ## O Oráculo (narrador) e a Fase 0
 
-- O narrador é o **Oráculo**: uma figura encapuzada, sem rosto, que vigia todos os mundos pelo poço do seu templo
-  e jurou nunca interferir, apenas contar. A arte (retrato falando, templo e visão no poço) está em `art_src/oracle/`.
+- O narrador é o **Oráculo**: uma figura encapuzada que observa todos os mundos pelo poço do seu templo e zela
+  pelo equilíbrio entre eles. A arte (retrato falando, templo e visão no poço) está em `art_src/oracle/`.
 - **Fase 0 · Treino na Encruzilhada:** no mapa, o ponto de partida. O Oráculo ensina andar, pular, dash, combo,
   especial, portais e romã. No treino não se perde vida.
 
