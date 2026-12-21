@@ -44,6 +44,9 @@ var avatar_face := ""
 var last_hp := -1
 var hurt_face_t := 0.0
 var combo_label: Label
+var score_box: Control         # moldura do contador (arte do ChatGPT, art_src/hud/score_sheet)
+var score_medal: TextureRect
+var combo_box: Control
 var shown_score := 0
 var build_box: HBoxContainer
 var results_box: PanelContainer
@@ -178,15 +181,7 @@ func _build() -> void:
 	sp_row.add_child(special_badge)
 
 	# Canto superior direito: pontos e combo.
-	score_label = _label(26, GOLD, 8)
-	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(score_label, 1.0, 0.0, -420, 16, -26, 52)
-	score_label.pivot_offset = Vector2(394, 18)
-	add_child(score_label)
-	combo_label = _label(18, TURQUOISE, 6)
-	combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(combo_label, 1.0, 0.0, -420, 52, -26, 78)
-	add_child(combo_label)
+	_build_score()
 
 	# Topo central: tentativa.
 	run_label = _label(16, CREAM)
@@ -536,22 +531,28 @@ func refresh_build() -> void:
 
 func _update_score(delta: float) -> void:
 	if game.tutorial:
-		score_label.visible = false
-		combo_label.visible = game.combo >= 2
+		score_box.visible = false
 	# o número sobe rolando até o valor real
 	if shown_score != game.score:
 		var was := shown_score
 		shown_score = mini(game.score, shown_score + maxi(1, int((game.score - shown_score) * minf(1.0, delta * 10.0))))
 		if game.score - was > 120:
 			score_label.scale = Vector2.ONE * 1.12
+			if score_medal != null:
+				score_medal.scale = Vector2.ONE * 1.25
 	score_label.scale = score_label.scale.lerp(Vector2.ONE, minf(1.0, delta * 8.0))
-	score_label.text = "PONTOS  %s" % _thousands(shown_score)
+	if score_medal != null:
+		# a moeda gira (achatando na horizontal) enquanto os pontos sobem, e pulsa nos ganhos grandes
+		var spin := 1.0 if shown_score == game.score else absf(cos(Time.get_ticks_msec() * 0.012))
+		var sc := score_medal.scale.lerp(Vector2.ONE, minf(1.0, delta * 6.0))
+		score_medal.scale = Vector2(maxf(0.15, spin) * sc.y, sc.y)
+	score_label.text = _thousands(shown_score)
 	if game.combo >= 2:
-		combo_label.visible = true
+		combo_box.visible = true
 		combo_label.text = "COMBO %d  ·  x%.2f" % [game.combo, game.score_mult()]
-		combo_label.modulate.a = clampf(game.combo_t / 0.8, 0.3, 1.0)
+		combo_box.modulate.a = clampf(game.combo_t / 0.8, 0.3, 1.0)
 	else:
-		combo_label.visible = false
+		combo_box.visible = false
 
 
 static func _thousands(n: int) -> String:
@@ -623,3 +624,57 @@ func _update_avatar(delta: float, pl) -> void:
 		face = "happy"
 	_set_avatar(face)
 	avatar.modulate = Color(1.6, 0.6, 0.6) if hurt_face_t > 0.4 else (Color(0.8, 0.8, 0.9) if float(pl.hp) / float(pl.max_hp) < 0.25 and int(game.time * 3.0) % 2 == 0 else Color(1, 1, 1))
+
+
+
+## Contador de pontos no canto superior direito: placa de bronze com a moeda-raio à esquerda e o combo embaixo.
+func _build_score() -> void:
+	var has_art := ResourceLoader.exists("res://assets/score_frame.png")
+	score_box = Control.new()
+	score_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(score_box, 1.0, 0.0, -384, 12, -22, 74)          # 362 x 62
+	add_child(score_box)
+	if has_art:
+		var fr := _art_rect("score_frame")
+		fr.set_anchors_preset(Control.PRESET_FULL_RECT)
+		score_box.add_child(fr)
+		score_medal = _art_rect("score_medal")
+		_place(score_medal, 0.0, 0.0, -6, -4, 64, 66)
+		score_medal.pivot_offset = Vector2(35, 35)
+		score_box.add_child(score_medal)
+	var cap := _label(13, CREAM, 4)
+	cap.text = "PONTOS"
+	_place(cap, 0.0, 0.0, 72, 14, 160, 48)
+	cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	score_box.add_child(cap)
+	score_label = _label(28, GOLD, 8)
+	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	score_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(score_label, 0.0, 0.0, 120, 8, 318, 54)
+	score_label.pivot_offset = Vector2(198, 23)
+	score_box.add_child(score_label)
+
+	combo_box = Control.new()
+	combo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(combo_box, 1.0, 0.0, -230, 74, -22, 135)          # 208 x 61
+	add_child(combo_box)
+	if has_art:
+		var cf := _art_rect("combo_frame")
+		cf.set_anchors_preset(Control.PRESET_FULL_RECT)
+		combo_box.add_child(cf)
+	combo_label = _label(15, TURQUOISE, 5)
+	combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	combo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(combo_label, 0.0, 0.0, 50, 18, 194, 48)
+	combo_box.add_child(combo_label)
+	combo_box.visible = false
+
+
+func _art_rect(name: String) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = Art.tex(name)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_SCALE
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t

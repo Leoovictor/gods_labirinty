@@ -21,3 +21,17 @@ SHEETS = [
          "thorns and a horned skull-like ornament at the centre of the top rim, and small violet flames at both ends. "
          + KEY),
 ]
+
+# ---- Contador de pontos (canto superior direito). cut_score.py → score_frame.png, score_medal.png, combo_frame.png.
+SHEETS.append(dict(name="score_sheet", aspect="16:9", ref="healthbar_sheet.png", prompt=STYLE +
+    "A sprite sheet of 3 separate HUD pieces for the score counter, matching the attached health bar frames EXACTLY in style, "
+    "materials, outline thickness and pixel scale, as if they came from the same UI kit. Pieces laid out with wide empty gaps: "
+    "TOP (large, wide): a long horizontal score plaque, about 6 times wider than tall, made of aged bronze and gold with a Greek-key "
+    "pattern along its top and bottom edges, small laurel leaves on the right end, and a large EMPTY flat dark indigo #101633 "
+    "panel inside where numbers will be written later (keep the inside completely empty and flat). On its LEFT end the plaque "
+    "connects to a round gold medallion slot (leave this round slot empty and dark too). "
+    "BOTTOM LEFT: the round medallion alone, sized to fit that slot: a gold drachma coin with a turquoise lightning bolt engraved "
+    "on it and a thin laurel wreath around the edge. "
+    "BOTTOM RIGHT: a smaller, thinner horizontal plaque for the combo counter, bronze with a turquoise lightning trim and a small "
+    "flame of violet magic on its left end, with an EMPTY flat dark indigo panel inside (no text). "
+    "Pieces seen straight from the front, flat UI, no perspective. " + KEY))
