@@ -39,6 +39,12 @@ var jump_buf := 0.0
 var dash_t := 0.0
 var dash_cd := 0.0
 var air_dash_used := false
+var air_dashes := 0            # Iansã (Ventania): dois dashes no ar
+var double_used := false       # Xangô (Salto do Trovão): pulo duplo
+var gliding := false           # Zeus (Planar)
+var glide_fx_t := 0.0
+var since_hurt := 9.0          # Oxalá (Paz Interior)
+var regen_t := 0.0
 var attack_step := -1
 var last_step := -1
 var attack_t := 0.0
@@ -208,6 +214,8 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor():
 		coyote_t = COYOTE
 		air_dash_used = false
+		air_dashes = 0
+		double_used = false
 		safe_t -= delta
 		if safe_t <= 0.0 and _ground_both_sides():
 			safe_pos = global_position
@@ -233,7 +241,7 @@ func _physics_process(delta: float) -> void:
 			game.hud.toast("Especial carregando: %d%%. Acerte e derrote vilões!" % int(special))
 
 	# --- Dash (atravessa inimigos, invencível durante o dash)
-	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and stagger_t <= 0.0 and (is_on_floor() or not air_dash_used):
+	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and stagger_t <= 0.0 and (is_on_floor() or air_dashes < (2 if hero_id == "iansa" else 1)):
 		if absf(input_x) > 0.1:
 			facing = 1 if input_x > 0.0 else -1
 		dash_t = DASH_TIME
@@ -241,6 +249,7 @@ func _physics_process(delta: float) -> void:
 		dash_air = not is_on_floor()
 		if not is_on_floor():
 			air_dash_used = true
+			air_dashes += 1
 		iframes = maxf(iframes, DASH_TIME + 0.06)
 		attack_step = -1
 		dash_hit = []
@@ -318,9 +327,35 @@ func _physics_process(delta: float) -> void:
 		jump_buf = 0.0
 		coyote_t = 0.0
 		squash = Vector2(-0.2, 0.25)
-		Fx.burst(game.level_root, global_position + Vector3(0, 0.1, 0.2), Color("#e7d4ac"), 6, 2.0, 0.3)
+		# poeira ao sair do chão + faíscas da cor do herói
+		Fx.dust(game.level_root, global_position + Vector3(0, 0.08, 0.3), 10, 3.2, Color("#d9c7a0"), 0.25)
+		Fx.burst(game.level_root, global_position + Vector3(0, 0.15, 0.3), hero_color, 6, 2.5, 0.3)
+	elif jump_buf > 0.0 and hero_id == "xango" and not double_used and not is_on_floor() and stagger_t <= 0.0 and not slam:
+		# Salto do Trovão: pulo duplo com estrondo
+		double_used = true
+		jump_buf = 0.0
+		velocity.y = JUMP_VELOCITY * 0.9
+		squash = Vector2(-0.2, 0.25)
+		game.thunder_hop(self)
 	if Input.is_action_just_released("jump") and velocity.y > 0.0:
 		velocity.y *= 0.45
+	# Planar (Zeus): segurando o pulo enquanto cai, desce devagar numa nuvem
+	gliding = hero_id == "zeus" and not is_on_floor() and velocity.y < 0.0 and Input.is_action_pressed("jump") \
+		and not slam and attack_step < 0 and stagger_t <= 0.0
+	if gliding:
+		velocity.y = maxf(velocity.y, -2.6)
+		glide_fx_t -= delta
+		if glide_fx_t <= 0.0:
+			glide_fx_t = 0.07
+			Fx.dust(game.level_root, global_position + Vector3(-facing * 0.2, -0.05, 0.2), 4, 1.4, Color("#c9d4ff"), -0.6)
+	# Paz Interior (Oxalá): regenera fora de perigo
+	since_hurt += delta
+	if hero_id == "oxala" and since_hurt > 4.0 and hp < max_hp:
+		regen_t += delta
+		if regen_t >= 1.5:
+			regen_t = 0.0
+			hp = mini(max_hp, hp + 2)
+			Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.3), Color("#f4f8ff"), 6, 1.5, 0.5)
 
 	var g := GRAVITY
 	if attack_step >= 0 and not is_on_floor() and velocity.y < 0.0:
@@ -335,9 +370,14 @@ func _physics_process(delta: float) -> void:
 	position.z = 0.0
 	if slam and is_on_floor():
 		_slam_land()
-	if was_in_air and is_on_floor() and fall_speed < -8.0:
-		squash = Vector2(0.25, -0.22)
-		Fx.burst(game.level_root, global_position + Vector3(0, 0.05, 0.2), Color("#e7d4ac"), 8, 2.2, 0.3)
+	if was_in_air and is_on_floor() and fall_speed < -3.0:
+		# poeira ao cair: mais forte quanto maior a queda
+		var k := clampf((-fall_speed - 3.0) / 18.0, 0.0, 1.0)
+		squash = Vector2(0.12 + 0.15 * k, -0.1 - 0.14 * k)
+		Fx.dust(game.level_root, global_position + Vector3(0, 0.06, 0.3), int(8 + 18 * k), 2.5 + 4.0 * k, Color("#d9c7a0"), 0.2)
+		if k > 0.55:
+			Fx.burst(game.level_root, global_position + Vector3(0, 0.1, 0.3), Color("#fff1c8"), 10, 3.0, 0.3)
+			game.shake = maxf(game.shake, 0.25 * k)
 
 	if global_position.y < -3.0:
 		_pit_fall()
@@ -456,6 +496,9 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true) -
 	if iframes > 0.0:
 		return
 	game.on_player_hurt()
+	since_hurt = 0.0
+	if hero_id == "ogum":
+		amount = maxi(1, int(round(amount * 0.75)))     # Pele de Ferro
 	hp = maxi(0, hp - amount)
 	iframes = 0.9
 	hurt_t = 0.9
@@ -465,7 +508,7 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true) -
 	var dir := signf(global_position.x - from_x)
 	if dir == 0.0:
 		dir = -facing
-	velocity = Vector3(dir * 8.0, 6.5, 0.0)
+	velocity = Vector3(dir * 8.0, 6.5, 0.0) if hero_id != "ogum" else Vector3(dir * 2.5, 2.0, 0.0)
 	Fx.damage_number(game.level_root, global_position + Vector3(0, 1.9, 0.6), str(amount), Color("#ff5a5a"), true)
 	Fx.burst(game.level_root, global_position + Vector3(0, 0.8, 0.3), Color("#ff5a5a"), 14, 4.0, 0.4)
 	game.shake = maxf(game.shake, 0.6)
@@ -599,6 +642,8 @@ func _animate(delta: float) -> void:
 		else:
 			tex = anim_attack[0] if k < 0.3 else anim_attack[1]
 		lean = -facing * 0.12 * (1.0 - k)
+	elif gliding and not anim_cloud.is_empty():
+		tex = anim_cloud[int(anim_t * 8.0) % anim_cloud.size()]
 	elif not is_on_floor():
 		if velocity.y > 5.0:
 			tex = anim_jump[1]

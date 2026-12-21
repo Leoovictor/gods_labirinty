@@ -254,3 +254,48 @@ static func pixel_explode(parent: Node3D, sprite: Sprite3D, flipped: bool, life 
 		, 0.0, life, life)
 	tw.tween_callback(node.queue_free)
 	burst(parent, center, Color(1, 0.9, 0.7), 14, 4.0, 0.35)
+
+
+
+## Poeira de pulo/queda: tufos que se espalham para os lados, rente ao chão, e somem (não brilham).
+static func dust(parent: Node3D, pos: Vector3, amount: int, speed: float, color := Color("#d9c7a0"), up := 0.35) -> void:
+	for side in [-1.0, 1.0]:
+		var p := GPUParticles3D.new()
+		p.one_shot = true
+		p.explosiveness = 0.9
+		p.amount = maxi(2, amount / 2)
+		p.lifetime = 0.55
+		var pm := ParticleProcessMaterial.new()
+		pm.direction = Vector3(side, up, 0)
+		pm.spread = 28.0
+		pm.initial_velocity_min = speed * 0.4
+		pm.initial_velocity_max = speed
+		pm.gravity = Vector3(0, 1.2, 0)
+		pm.damping_min = 5.0
+		pm.damping_max = 8.0
+		pm.scale_min = 0.7
+		pm.scale_max = 1.6
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 0.6))
+		curve.add_point(Vector2(0.3, 1.0))
+		curve.add_point(Vector2(1, 0.0))
+		var ct := CurveTexture.new()
+		ct.curve = curve
+		pm.scale_curve = ct
+		pm.color_ramp = _fade_ramp()
+		p.process_material = pm
+		var q := QuadMesh.new()
+		q.size = Vector2(0.22, 0.22)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.albedo_color = color
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		q.material = m
+		p.draw_pass_1 = q
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.position = pos
+		parent.add_child(p)
+		p.emitting = true
+		parent.get_tree().create_timer(1.2).timeout.connect(p.queue_free)

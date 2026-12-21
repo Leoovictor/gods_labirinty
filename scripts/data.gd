@@ -118,25 +118,30 @@ const HEROES := {
 	"zeus": {
 		"name": "Zeus", "frames": "zeus_pf", "color": "#7ff8f0", "speed": 7.5, "damage": 1.0, "max_hp": 100,
 		"special": "Tempestade do Olimpo", "special_desc": "Raios caem sobre todos os vilões à vista.",
+		"passive": "Planar", "passive_desc": "Segure Espaço no ar para cair devagar, numa nuvem.",
 	},
 	"xango": {
 		"name": "Xangô", "frames": "xango_pf", "color": "#ff7a3d", "speed": 6.9, "damage": 1.3, "max_hp": 115,
 		"special": "Machado da Justiça", "special_desc": "Golpe no chão: onda de fogo e trovão ao redor.",
+		"passive": "Salto do Trovão", "passive_desc": "Pulo duplo: o segundo pulo solta um estrondo que fere quem está perto.",
 		"unlock": "Liberte Xangô no Labirinto de Pedra",
 	},
 	"ogum": {
 		"name": "Ogum", "frames": "ogum_pf", "color": "#9dff7a", "speed": 8.4, "damage": 1.1, "max_hp": 100,
 		"special": "Abre-Caminhos", "special_desc": "Avança como uma lança, atravessando os vilões.",
+		"passive": "Pele de Ferro", "passive_desc": "Leva 25% menos dano e quase não é empurrado pelos golpes.",
 		"unlock": "Liberte Ogum na Forja de Ferro",
 	},
 	"iansa": {
 		"name": "Iansã", "frames": "iansa_pf", "color": "#ffb26b", "speed": 8.8, "damage": 0.95, "max_hp": 90,
 		"special": "Vendaval", "special_desc": "Um tornado avança e arrasta os vilões pelo caminho.",
+		"passive": "Ventania", "passive_desc": "Dois dashes no ar antes de tocar o chão.",
 		"unlock": "Liberte Iansã na Planície dos Ventos",
 	},
 	"oxala": {
 		"name": "Oxalá", "frames": "oxala_pf", "color": "#f4f8ff", "speed": 6.6, "damage": 1.15, "max_hp": 130,
 		"special": "Luz da Criação", "special_desc": "Uma cúpula de luz cura o herói e fere os vilões ao redor.",
+		"passive": "Paz Interior", "passive_desc": "Fora de perigo por 4 s, recupera vida aos poucos.",
 		"unlock": "Liberte Oxalá no Templo da Paz",
 	},
 }

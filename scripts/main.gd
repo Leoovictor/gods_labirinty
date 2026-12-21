@@ -61,7 +61,10 @@ var parries := 0
 var waves: Array = []         # ondas de trovão (Oxê de Xangô)
 var altars: Array = []        # relíquias no cenário
 var breakables: Array = []    # vasos, ânforas e caixas que quebram com golpes
-var drops: Array = []         # gotas de cura e moedas soltas por vasos e vilões
+var drops: Array = []
+var gate: Node3D               # portão da arena do Guardião (fecha atrás do herói)
+var gate_body: StaticBody3D
+var gate_closed := false         # gotas de cura e moedas soltas por vasos e vilões
 
 var mat_stone: StandardMaterial3D
 var mat_cap: StandardMaterial3D
@@ -94,6 +97,8 @@ func _ready() -> void:
 		_place_altars()
 		_place_breakables()
 	_place_decor()
+	if not tutorial:
+		_make_gate()
 	if boss != null:
 		boss.max_hp = int(boss.max_hp * float(phase_info["boss_hp"]))
 		boss.hp = boss.max_hp
@@ -342,6 +347,7 @@ func _build_level() -> void:
 	_box(Vector3(W - 0.5, 16.0, -0.5), Vector3(1, 10, 4), mat_stone, true)
 
 	_build_background()
+	_build_props_3d()
 	_build_foreground()
 
 
@@ -597,6 +603,7 @@ func _process(delta: float) -> void:
 
 	if not plea_played and p.x > final_col + 3.0:
 		plea_played = true
+		_close_gate()
 		boss_visible = true
 		if boss != null and is_instance_valid(boss):
 			boss.aggro = true
@@ -1619,3 +1626,237 @@ func _make_decor(base: Vector3, z: float) -> void:
 	spr.modulate = Color(0.82, 0.82, 0.9) if z < -0.6 else Color(1, 1, 1)
 	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	level_root.add_child(spr)
+
+
+
+## Salto do Trovão (Xangô): estrondo no pulo duplo.
+func thunder_hop(p) -> void:
+	var at: Vector3 = p.global_position
+	Fx.burst(level_root, at + Vector3(0, 0.2, 0.3), Color("#ff7a3d"), 26, 5.0, 0.4)
+	Fx.flash_light(level_root, at + Vector3(0, 0.4, 1.0), Color("#ffb070"), 4.0, 4.0, 0.2)
+	spawn_slash(at + Vector3(0, 0.1, 0.3), 1, 2, Color("#ff7a3d"), 1.1)
+	spawn_slash(at + Vector3(0, 0.1, 0.3), -1, 2, Color("#ff7a3d"), 1.1)
+	shake = maxf(shake, 0.3)
+	for e in enemies.duplicate():
+		if is_instance_valid(e) and not e.dead and e.global_position.distance_to(at) < 2.2:
+			e.take_hit(int(8 * p.dmg_mult), signf(e.global_position.x - at.x), false, false)
+
+
+
+# ================================================================ Portão da arena
+
+## Grade de ferro suspensa na entrada da arena; cai quando o herói entra e não deixa voltar.
+func _make_gate() -> void:
+	var x := final_col + 0.5
+	var floor_y := _floor_below(final_col, H - 3)
+	gate = Node3D.new()
+	gate.position = Vector3(x, floor_y + 8.5, 0.0)    # começa erguida, à mostra no alto
+	level_root.add_child(gate)
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color("#2b2a36")
+	iron.metallic = 0.7
+	iron.roughness = 0.45
+	var rune := Fx.glow_mat(Color("#9b6bff"), 2.5)
+	var z := -1.8
+	while z <= 1.9:
+		var bar := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.09
+		cm.bottom_radius = 0.09
+		cm.height = 8.0
+		bar.mesh = cm
+		bar.material_override = iron
+		bar.position = Vector3(0, 4.0, z)
+		gate.add_child(bar)
+		var tip := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(0.22, 0.35, 0.22)
+		tip.mesh = pm
+		tip.material_override = iron
+		tip.rotation.z = PI
+		tip.position = Vector3(0, -0.15, z)
+		gate.add_child(tip)
+		z += 0.45
+	for hy in [1.2, 4.0, 6.8]:
+		var band := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.16, 0.18, 3.9)
+		band.mesh = bm
+		band.material_override = iron
+		band.position = Vector3(0, hy, 0.05)
+		gate.add_child(band)
+	var seal := MeshInstance3D.new()
+	seal.mesh = Fx.arc_mesh(0.35, 0.48, 0.0, TAU, 24)
+	seal.material_override = rune
+	seal.position = Vector3(0.12, 2.6, 2.0)
+	gate.add_child(seal)
+	var gl := OmniLight3D.new()       # brilho violeta da runa: o portão aparece no escuro
+	gl.light_color = Color("#9b6bff")
+	gl.light_energy = 2.2
+	gl.omni_range = 4.5
+	gl.position = Vector3(1.2, 2.6, 1.5)
+	gate.add_child(gl)
+	# moldura de pedra: dois pilares e a viga (sem colisão, só visual)
+	_box(Vector3(x, floor_y + 5.0, -2.35), Vector3(1.0, 10.0, 0.6), mat_stone, false)
+	_box(Vector3(x, floor_y + 5.0, 2.35), Vector3(1.0, 10.0, 0.6), mat_stone, false)
+	_box(Vector3(x, floor_y + 9.6, 0.0), Vector3(1.2, 0.8, 5.3), mat_stone, false)
+	gate_body = StaticBody3D.new()
+	gate_body.position = Vector3(x, floor_y + 12.0, 0.0)
+	gate_body.collision_layer = 0          # só passa a bloquear quando fecha
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.7, 24.0, 6.0)
+	cs.shape = bs
+	gate_body.add_child(cs)
+	level_root.add_child(gate_body)
+
+
+func _close_gate() -> void:
+	if gate == null or gate_closed:
+		return
+	gate_closed = true
+	var floor_y := _floor_below(final_col, H - 3)
+	var tw := gate.create_tween()
+	tw.tween_property(gate, "position:y", floor_y, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func():
+		gate_body.collision_layer = 1
+		shake = maxf(shake, 1.0)
+		hitstop(0.06)
+		Fx.dust(level_root, Vector3(gate.position.x, floor_y + 0.05, 0.6), 30, 6.0, Color("#bfb3a0"), 0.25)
+		Fx.burst(level_root, Vector3(gate.position.x, floor_y + 0.4, 0.6), Color("#9b6bff"), 30, 5.0, 0.5)
+		Fx.flash_light(level_root, Vector3(gate.position.x, floor_y + 2.0, 1.5), Color("#9b6bff"), 5.0, 6.0, 0.3)
+		hud.toast("O portão se fechou! Não há volta."))
+	tw.tween_property(gate, "position:y", floor_y + 0.25, 0.08)
+	tw.tween_property(gate, "position:y", floor_y, 0.1)
+	# o herói não fica preso dentro da grade
+	if player != null and player.global_position.x < gate_body.position.x + 0.6:
+		player.global_position.x = gate_body.position.x + 0.8
+
+
+# ================================================================ Objetos 3D no fundo (sem interação)
+
+## Arcos, estátuas, braseiros, estandartes, correntes e escadas quebradas sobre a plataforma do fundo.
+func _build_props_3d() -> void:
+	var x := 4.0
+	while x < W - 3:
+		var z := rng.randf_range(-3.3, -2.7)
+		match rng.randi() % 6:
+			0:
+				_prop_arch(Vector3(x, 1.6, -4.4))
+			1:
+				_prop_statue(Vector3(x, 1.6, z))
+			2:
+				_prop_brazier(Vector3(x, 1.6, z))
+			3:
+				_prop_banner(Vector3(x, rng.randf_range(7.0, 9.0), -4.55))
+			4:
+				_prop_chain(Vector3(x, 12.0, rng.randf_range(-3.0, -1.6)))
+			5:
+				_prop_stairs(Vector3(x, 1.6, -4.0))
+		x += rng.randf_range(3.0, 5.5)
+
+
+func _mesh(mesh: Mesh, pos: Vector3, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	level_root.add_child(mi)
+	return mi
+
+
+func _cyl(r: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = r
+	c.bottom_radius = r
+	c.height = h
+	return c
+
+
+func _prop_arch(b: Vector3) -> void:
+	var h := rng.randf_range(3.5, 5.0)
+	_box(b + Vector3(-1.3, h * 0.5, 0), Vector3(0.55, h, 0.55), mat_marble, false)
+	_box(b + Vector3(1.3, h * 0.5, 0), Vector3(0.55, h, 0.55), mat_marble, false)
+	var arc := MeshInstance3D.new()
+	arc.mesh = Fx.arc_mesh(1.0, 1.55, 0.0, PI, 16)
+	arc.material_override = mat_marble
+	arc.position = b + Vector3(0, h, 0)
+	level_root.add_child(arc)
+	_box(b + Vector3(0, h + 1.7, 0), Vector3(3.4, 0.35, 0.6), mat_cap, false)
+
+
+func _prop_statue(b: Vector3) -> void:
+	_box(b + Vector3(0, 0.45, 0), Vector3(1.1, 0.9, 1.1), mat_stone, false)
+	_box(b + Vector3(0, 0.95, 0), Vector3(1.25, 0.12, 1.25), mat_bronze, false)
+	var body_h := rng.randf_range(1.6, 2.2)
+	_mesh(_cyl(0.32, body_h), b + Vector3(0, 1.0 + body_h * 0.5, 0), mat_marble)
+	var head := SphereMesh.new()
+	head.radius = 0.28
+	head.height = 0.56
+	_mesh(head, b + Vector3(0, 1.0 + body_h + 0.3, 0), mat_marble)
+	if rng.randf() < 0.6:
+		# braço erguido com lança de bronze
+		_mesh(_cyl(0.05, 2.4), b + Vector3(0.38, 1.0 + body_h * 0.9, 0), mat_bronze)
+
+
+func _prop_brazier(b: Vector3) -> void:
+	_mesh(_cyl(0.12, 1.2), b + Vector3(0, 0.6, 0), mat_bronze)
+	var bowl := CylinderMesh.new()
+	bowl.top_radius = 0.45
+	bowl.bottom_radius = 0.2
+	bowl.height = 0.35
+	_mesh(bowl, b + Vector3(0, 1.35, 0), mat_bronze)
+	var col := Color("#ff9a3c") if rng.randf() < 0.7 else Color("#9b6bff")
+	var em := Fx.embers(col, 16, Vector3(0.2, 0.1, 0.2), 0.9, 0.6, 1.6)
+	em.position = b + Vector3(0, 1.55, 0)
+	level_root.add_child(em)
+	var fl := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.5, 0.6)
+	fl.mesh = q
+	fl.material_override = Fx.glow_mat(col, 3.0, true)
+	fl.position = b + Vector3(0, 1.75, 0)
+	level_root.add_child(fl)
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 1.2
+	l.omni_range = 3.5
+	l.position = b + Vector3(0, 2.0, 0.5)
+	level_root.add_child(l)
+
+
+func _prop_banner(top: Vector3) -> void:
+	_mesh(_cyl(0.04, 1.6), top + Vector3(0, 0.1, 0.05), mat_bronze, Vector3(0, 0, PI * 0.5))
+	var q := QuadMesh.new()
+	q.size = Vector2(1.2, 2.6)
+	var m := StandardMaterial3D.new()
+	var cols := [Color("#a8243a"), Color("#e8e0d0"), Color("#4b2d7a"), Color("#1f5a4a")]
+	m.albedo_color = cols[rng.randi() % cols.size()]
+	m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var flag := _mesh(q, top + Vector3(0, -1.3, 0), m)
+	var tw := flag.create_tween().set_loops()
+	var ph := rng.randf_range(1.6, 2.6)
+	tw.tween_property(flag, "rotation:y", 0.12, ph).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(flag, "rotation:y", -0.12, ph).set_trans(Tween.TRANS_SINE)
+	_box(top + Vector3(0, -1.6, 0.02), Vector3(1.22, 0.12, 0.02), mat_bronze, false)
+
+
+func _prop_chain(top: Vector3) -> void:
+	var links := rng.randi_range(6, 12)
+	for i in links:
+		var t := TorusMesh.new()
+		t.inner_radius = 0.07
+		t.outer_radius = 0.14
+		_mesh(t, top + Vector3(0, -i * 0.24, 0), mat_bronze, Vector3(PI * 0.5, (PI * 0.5) * (i % 2), 0))
+	if rng.randf() < 0.5:
+		# gaiola pendurada
+		_mesh(_cyl(0.35, 0.8), top + Vector3(0, -links * 0.24 - 0.4, 0), mat_bronze)
+
+
+func _prop_stairs(b: Vector3) -> void:
+	var steps := rng.randi_range(3, 5)
+	for i in steps:
+		_box(b + Vector3(i * 0.5, 0.2 + i * 0.4, 0), Vector3(0.55, 0.4 + i * 0.8, 1.4), mat_stone, false)
+	_box(b + Vector3(steps * 0.5 + 0.4, steps * 0.4 - 0.1, 0), Vector3(0.4, 0.3, 1.2), mat_cap, false)

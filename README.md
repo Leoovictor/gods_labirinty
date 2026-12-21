@@ -65,6 +65,20 @@ O diálogo leva de volta ao mapa, com a próxima fase liberada.
 - **Pontos:** cada vilão vale pontos, multiplicados pelo combo (+5% por acerto seguido, até x3; levar dano zera).
   No fim da fase: bônus de fase, de tempo e de vidas. O recorde de cada fase aparece no mapa.
 
+## Poderes passivos dos heróis
+
+| Herói | Passivo | Efeito |
+|---|---|---|
+| Zeus | Planar | Segure Espaço no ar para cair devagar, numa nuvem |
+| Xangô | Salto do Trovão | Pulo duplo; o segundo pulo solta um estrondo que fere quem está perto |
+| Ogum | Pele de Ferro | 25% menos dano e quase não é empurrado |
+| Iansã | Ventania | Dois dashes no ar |
+| Oxalá | Paz Interior | Fora de perigo por 4 s, recupera vida aos poucos |
+
+Pulo e queda soltam poeira (mais forte em quedas altas). Ao entrar na arena do Guardião, um portão de ferro cai
+atrás do herói e não deixa voltar. O fundo tem objetos 3D sem interação: arcos, estátuas, braseiros, estandartes,
+correntes e escadas quebradas.
+
 ## Editar o cenário
 
 As salas são mapas de letras em `scripts/rooms.gd` (a legenda está no topo do arquivo). Troque as letras e aperte Play

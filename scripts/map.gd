@@ -386,7 +386,7 @@ func _build_select() -> void:
 		sp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(sp)
 		var sd := Ui.label(14, Ui.CREAM, 3)
-		sd.text = h["special_desc"]
+		sd.text = String(h["special_desc"]) + "\nPassivo · %s: %s" % [h.get("passive", ""), h.get("passive_desc", "")]
 		sd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		sd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sd.custom_minimum_size = Vector2(196, 0)

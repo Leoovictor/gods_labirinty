@@ -16,7 +16,9 @@ var back_t := 0.0
 func _physics_process(delta: float) -> void:
 	_think(delta)
 	# Solta o pulo só depois de decidir (soltar e apertar no mesmo quadro cortaria o pulo).
-	if jump_hold <= 0.0:
+	var gp = game.player if game != null else null
+	var gliding_test: bool = "--glide" in OS.get_cmdline_user_args() and gp != null and is_instance_valid(gp) and gp.velocity.y < 0.0
+	if jump_hold <= 0.0 and not gliding_test:
 		Input.action_release("jump")
 
 
@@ -50,6 +52,14 @@ func _think(delta: float) -> void:
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
 	var p: Vector3 = pl.global_position
+	if "--glide" in OS.get_cmdline_user_args() and pl.velocity.y < 0.0 and not pl.is_on_floor():
+		Input.action_press("jump")         # teste do Planar: segura o pulo na descida
+	if "--gatetest" in OS.get_cmdline_user_args() and game.gate_closed:
+		Input.action_press("move_left")
+		Input.action_release("move_right")
+		if Engine.get_process_frames() % 15 == 0:
+			print("GATE x_heroi=%.2f x_portao=%.2f" % [pl.global_position.x, game.gate_body.position.x])
+		return
 	if "--dashlog" in OS.get_cmdline_user_args() and pl.dash_t > 0.13:
 		print("DASH frame=%d ar=%s" % [Engine.get_frames_drawn(), pl.dash_air])
 	for a in ["move_left", "move_right", "attack", "dash", "bolt", "skip", "special", "interact", "parry", "move_down"]:
