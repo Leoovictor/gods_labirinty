@@ -114,3 +114,35 @@ static func fade_to(from: Node, scene: String) -> void:
 	var tw := black.create_tween()
 	tw.tween_property(black, "color:a", 1.0, 0.35)
 	tw.tween_callback(func(): from.get_tree().change_scene_to_file(scene))
+
+
+
+## Placa de capítulo (arte do ChatGPT, art_src/logo/chapter_sheet) com o título escrito por cima.
+## ch: um item de Data.CHAPTERS. width: largura em px; a altura segue a arte.
+static func chapter_plaque(ch: Dictionary, width := 460.0) -> Control:
+	var root := Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var art_path := "res://assets/%s.png" % ch["art"]
+	var tex: Texture2D = load(art_path) if ResourceLoader.exists(art_path) else null
+	var h := width * 0.18 if tex == null else width * tex.get_height() / tex.get_width()
+	root.custom_minimum_size = Vector2(width, h)
+	root.size = Vector2(width, h)
+	if tex != null:
+		var t := TextureRect.new()
+		t.texture = tex
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_SCALE
+		t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t.set_anchors_preset(Control.PRESET_FULL_RECT)
+		root.add_child(t)
+	var l := label(int(round(width * 0.041)), Color(ch["color"]), 6)
+	l.text = ch["title"]
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.anchor_left = 0.21          # painel escuro da arte: entre a medalha (esquerda) e o enfeite (direita)
+	l.anchor_right = 0.86
+	l.anchor_top = 0.22
+	l.anchor_bottom = 0.78
+	root.add_child(l)
+	return root

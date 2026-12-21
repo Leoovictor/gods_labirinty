@@ -145,6 +145,14 @@ const HEROES := {
 		"unlock": "Liberte Oxalá no Templo da Paz",
 	},
 }
+## Capítulos da história. A placa (art_src/logo/chapter_sheet) não tem texto: o título é escrito pelo jogo por cima.
+const CHAPTERS := [
+	{"num": 1, "title": "O Encontro dos Panteões", "land": "Terra dos Orixás", "art": "chapter_1", "color": "#ffd9a0"},
+	{"num": 2, "title": "Terra Brasilis", "land": "Brasil", "art": "chapter_2", "color": "#d8ffb0"},
+	{"num": 3, "title": "O Caminho do Olimpo", "land": "Rumo ao Olimpo", "art": "chapter_3", "color": "#c8f6ff"},
+]
+const CURRENT_CHAPTER := 1
+
 const HERO_ORDER := ["zeus", "xango", "ogum", "iansa", "oxala"]
 
 ## Retratos de diálogo falando (gerados no ChatGPT, art_src/sprites): <id>_portrait_talk_01..03, _blink, _happy, _shout.

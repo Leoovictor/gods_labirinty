@@ -85,11 +85,14 @@ func _build() -> void:
 		Ui.place(tl, 0.0, 0.0, 70, 70, 700, 250)
 		title = tl
 	add_child(title)
-	var sub := Ui.label(22, Ui.TURQUOISE, 8)
-	sub.text = "Capítulo 1 · O Encontro dos Panteões"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	Ui.place(sub, 0.0, 0.0, 34, 318, 610, 348)
-	add_child(sub)
+	# Placa do capítulo atual (--chapter=N mostra outra, para testar as artes).
+	var chn: int = Data.CURRENT_CHAPTER
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--chapter="):
+			chn = clampi(int(a.substr(10)), 1, Data.CHAPTERS.size())
+	var plaque := Ui.chapter_plaque(Data.CHAPTERS[chn - 1], 460.0)
+	plaque.position = Vector2(92, 312)
+	add_child(plaque)
 
 	options = []
 	if state.has_save():
@@ -98,7 +101,7 @@ func _build() -> void:
 	options.append({"id": "quit", "label": "Sair"})
 	var menu := VBoxContainer.new()
 	menu.add_theme_constant_override("separation", 10)
-	Ui.place(menu, 0.0, 0.0, 90, 360, 520, 560)
+	Ui.place(menu, 0.0, 0.0, 110, 410, 540, 610)
 	add_child(menu)
 	for o in options:
 		var l := Ui.label(32, Ui.CREAM, 8)
