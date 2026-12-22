@@ -30,6 +30,8 @@ var dialog: PanelContainer
 var portrait: TextureRect
 var name_label: Label
 var text_label: Label
+var cine_bars: Array = []
+var boss_name: VBoxContainer
 var banner_box: VBoxContainer
 var banner_title: Label
 var banner_sub: Label
@@ -272,6 +274,25 @@ func _build() -> void:
 	text_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(text_label)
 
+	# Cena de chegada ao chefe: faixas de cinema e o nome dele.
+	for i in 2:
+		var bar := ColorRect.new()
+		bar.color = Color(0.012, 0.012, 0.035)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.anchor_right = 1.0
+		bar.anchor_top = float(i)
+		bar.anchor_bottom = float(i)
+		add_child(bar)
+		move_child(bar, 0)          # atrás da fala do deus
+		cine_bars.append(bar)
+	boss_name = VBoxContainer.new()
+	boss_name.modulate.a = 0.0
+	boss_name.add_theme_constant_override("separation", -6)
+	_place(boss_name, 0.0, 1.0, 70, -230, 900, -110)
+	add_child(boss_name)
+	boss_name.add_child(_label(66, GOLD, 14))
+	boss_name.add_child(_label(24, CREAM, 8))
+
 	# Faixa de título no centro.
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -430,6 +451,33 @@ func banner(title: String, sub: String) -> void:
 	banner_tw.tween_property(banner_box, "modulate:a", 1.0, 0.35)
 	banner_tw.tween_interval(2.2)
 	banner_tw.tween_property(banner_box, "modulate:a", 0.0, 0.6)
+
+
+## Faixas de cinema: entram na cena do chefe e escondem o resto da interface.
+func cinema(on: bool) -> void:
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(cine_bars[0], "offset_bottom", 78.0 if on else 0.0, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cine_bars[1], "offset_top", -78.0 if on else 0.0, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	for c in get_children():
+		if c is Control and not c in cine_bars and c != boss_name and c != toast_label and c != dialog and c != pause_box:
+			tw.tween_property(c, "modulate:a", 0.0 if on else 1.0, 0.3)
+	if not on:
+		tw.tween_property(boss_name, "modulate:a", 0.0, 0.3)
+
+
+func boss_card_out() -> void:
+	create_tween().tween_property(boss_name, "modulate:a", 0.0, 0.25)
+
+
+func boss_card(title: String, sub: String, color: Color) -> void:
+	var a: Label = boss_name.get_child(0)
+	var b: Label = boss_name.get_child(1)
+	a.text = title
+	b.text = sub
+	a.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.25))
+	var tw := create_tween()
+	tw.tween_property(boss_name, "modulate:a", 1.0, 0.25)
+	tw.parallel().tween_property(boss_name, "offset_left", 70.0, 0.45).from(-40.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func toast(text: String) -> void:

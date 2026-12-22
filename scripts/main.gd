@@ -11,6 +11,7 @@ const PlayerScript = preload("res://scripts/player.gd")
 const EnemyScript = preload("res://scripts/enemy.gd")
 const BossScript = preload("res://scripts/boss.gd")
 const TentacleScript = preload("res://scripts/tentacle.gd")
+const ArenaScript = preload("res://scripts/arena.gd")
 const Rooms = preload("res://scripts/rooms.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const Data = preload("res://scripts/data.gd")
@@ -26,6 +27,10 @@ var final_col := 0
 var level_root: Node3D
 var player
 var camera: Camera3D
+var env: Environment
+var moon: DirectionalLight3D
+var arena                       # arena do chefe: cena de chegada, luz e miniplataformas (arena.gd)
+var cam_zoom := 14.0            # distância atual da câmera (a arena aproxima e afasta)
 var hud
 var enemies: Array = []
 var projectiles: Array = []
@@ -109,6 +114,9 @@ func _ready() -> void:
 	_place_decor()
 	if not tutorial:
 		_make_gate()
+		arena = ArenaScript.new()
+		level_root.add_child(arena)
+		arena.setup(self)
 	hud = HudScript.new()
 	add_child(hud)
 	hud.setup(self)
@@ -116,9 +124,6 @@ func _ready() -> void:
 		# gravação do comercial em pé (TikTok / Shorts): tela inteira na vertical, câmera mais afastada, sem HUD
 		get_tree().root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 		cam_dist = 18.5
-		var ca: CameraAttributesPractical = camera.attributes
-		ca.dof_blur_far_distance = 16.5 + 4.5      # o foco acompanha a câmera mais afastada
-		ca.dof_blur_near_distance = 10.5 + 4.5
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
 		print("VERTICAL viewport=", get_viewport().get_visible_rect().size, " window=", get_window().size)
 		hud.visible = false
@@ -133,6 +138,7 @@ func _ready() -> void:
 		bot.game = self
 		bot.process_physics_priority = -100   # aperta os botões antes de Zeus ler os controles
 		add_child(bot)
+	cam_zoom = cam_dist
 	cam_focus = player.global_position + Vector3(0, 2.1, 0)
 	camera.position = cam_focus + Vector3(0, 1.8, 14.0)
 	if tutorial:
@@ -197,7 +203,7 @@ func _stone_mat(base: Color, mortar: Color, bw: int, bh: int, seed_v: int) -> St
 
 
 func _setup_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#070914")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -225,7 +231,7 @@ func _setup_environment() -> void:
 	we.environment = env
 	add_child(we)
 
-	var moon := DirectionalLight3D.new()
+	moon = DirectionalLight3D.new()
 	moon.light_color = Color("#8fa6ff")
 	moon.light_energy = 0.3
 	moon.shadow_enabled = true
@@ -521,7 +527,7 @@ func _build_background() -> void:
 	_box(Vector3(W * 0.5, 7.0, -5.2), Vector3(W + 40.0, 30.0, 1.0), mat_wall, false)
 	_box(Vector3(W * 0.5, 1.1, -3.75), Vector3(W + 40.0, 1.0, 2.5), mat_stone, false)
 	var x := 2.0
-	while x < W:
+	while x < (W if tutorial else final_col - 1):      # a arena do chefe tem cenário próprio (arena.gd)
 		var h := rng.randf_range(7.0, 10.0) if rng.randf() < 0.75 else rng.randf_range(2.5, 5.0)
 		_make_column(Vector3(x, 1.6, -3.9), h, 0.42)
 		if rng.randf() < 0.35:
@@ -571,7 +577,7 @@ func _build_foreground() -> void:
 	mat_fg.albedo_color = Color("#1a1c2c")
 	mat_fg.roughness = 1.0
 	var x := 3.0
-	while x < W:
+	while x < (W if tutorial else final_col - 1):
 		if rng.randf() < 0.6:
 			var h := rng.randf_range(0.8, 2.4)
 			var w := rng.randf_range(0.6, 1.4)
@@ -595,7 +601,7 @@ func _spawn_enemy(kind: String, pos: Vector3):
 
 func _process(delta: float) -> void:
 	time += delta
-	if not rescued and not game_over:
+	if not rescued and not game_over and not in_intro():
 		phase_time += delta
 	combo_t -= delta
 	if combo_t <= 0.0 and combo > 0:
@@ -625,15 +631,28 @@ func _process(delta: float) -> void:
 		return
 	var p: Vector3 = player.global_position
 	var look_ahead := float(player.facing) * 1.4
-	cam_focus.x = lerpf(cam_focus.x, p.x + look_ahead, 1.0 - exp(-4.0 * delta))
-	cam_focus.y = lerpf(cam_focus.y, maxf(p.y, 2.0) + 2.1, 1.0 - exp(-3.0 * delta))
-	cam_focus.x = clampf(cam_focus.x, 9.5, W - 9.5)
+	# na arena do chefe quem dirige a câmera é arena.gd (cena de chegada e enquadramento da luta)
+	var sh: Dictionary = arena.shot() if arena != null else {}
+	if sh.is_empty():
+		cam_focus.x = lerpf(cam_focus.x, p.x + look_ahead, 1.0 - exp(-4.0 * delta))
+		cam_focus.y = lerpf(cam_focus.y, maxf(p.y, 2.0) + 2.1, 1.0 - exp(-3.0 * delta))
+		cam_zoom = lerpf(cam_zoom, cam_dist, 1.0 - exp(-1.8 * delta))
+	else:
+		var k := 1.0 - exp(-float(sh["rate"]) * delta)
+		cam_focus.x = lerpf(cam_focus.x, sh["x"], k)
+		cam_focus.y = lerpf(cam_focus.y, sh["y"], k)
+		cam_zoom = lerpf(cam_zoom, float(sh["dist"]) * cam_dist / 14.0, k)
+	if not in_intro():
+		cam_focus.x = clampf(cam_focus.x, 9.5, W - 9.5)
+	var ca: CameraAttributesPractical = camera.attributes
+	ca.dof_blur_far_distance = cam_zoom + 2.5      # o foco acompanha a distância da câmera
+	ca.dof_blur_near_distance = cam_zoom - 3.5
 	var s := shake * shake
 	var off := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), 0.0) * s * 0.35
 	# Curva: a câmera gira em volta do herói (o cenário de fundo foi montado dobrando nesse trecho).
-	cam_yaw = lerpf(cam_yaw, curve_yaw(p.x), 1.0 - exp(-2.5 * delta))
+	cam_yaw = lerpf(cam_yaw, float(sh.get("yaw", curve_yaw(p.x))), 1.0 - exp(-2.5 * delta))
 	var focus := Vector3(cam_focus.x, cam_focus.y + 0.2, 0.0)
-	var arm := Vector3(0.0, 1.6 * cam_dist / 14.0, cam_dist).rotated(Vector3.UP, cam_yaw)
+	var arm := Vector3(0.0, 1.6 * cam_zoom / 14.0, cam_zoom).rotated(Vector3.UP, cam_yaw)
 	camera.position = focus + arm + off
 	camera.look_at(focus + off * 0.6, Vector3.UP)
 	# heróis e vilões viram junto, para continuarem de frente para a câmera
@@ -643,17 +662,14 @@ func _process(delta: float) -> void:
 			e.pivot.rotation.y = cam_yaw
 	shake = maxf(0.0, shake - delta * 2.0)
 
-	if not plea_played and p.x > final_col + 3.0:
+	if arena != null and not plea_played and p.x > final_col + 3.0:
 		plea_played = true
 		_close_gate()
-		boss_visible = true
-		Som.music("boss", 0.6)
-		Som.play("boss_roar")
-		if boss != null and is_instance_valid(boss):
-			boss.aggro = true
-		var bi: Dictionary = Data.BOSSES[phase_info["boss"]]
-		hud.banner(String(bi["name"]).to_upper(), "%s · Vença para libertar %s" % [bi["title"], Data.NAMES[god_id]])
-		hud.say_lines(_lines(Data.GODS[god_id]["plea"]))
+		arena.begin()          # cena de chegada; a luta começa quando ela termina
+
+
+func in_intro() -> bool:
+	return arena != null and arena.intro
 
 
 func _physics_process(delta: float) -> void:
@@ -1890,6 +1906,8 @@ func _place_decor() -> void:
 		c += rng.randi_range(2, 4)
 		if not tutorial and c > final_col + 2 and c < final_col + 28 and rng.randf() < 0.7:
 			continue          # arena do chefe: pouca coisa, para não atrapalhar a luta
+		if not tutorial and (absf(c - final_col - 11) < 4.0 or absf(c - final_col - 25) < 3.0):
+			continue          # nada na frente do chefe nem do deus preso na cena de chegada
 		var spots: Array = []
 		for r in range(H - 2, 1, -1):
 			if not _is_solid_char(_cell(c, r)) and _is_solid_char(_cell(c, r + 1)) and not _is_solid_char(_cell(c, r - 1)):
@@ -2012,8 +2030,7 @@ func _close_gate() -> void:
 		hitstop(0.06)
 		Fx.dust(level_root, Vector3(gate.position.x, floor_y + 0.05, 0.6), 30, 6.0, Color("#bfb3a0"), 0.25)
 		Fx.burst(level_root, Vector3(gate.position.x, floor_y + 0.4, 0.6), Color("#9b6bff"), 30, 5.0, 0.5)
-		Fx.flash_light(level_root, Vector3(gate.position.x, floor_y + 2.0, 1.5), Color("#9b6bff"), 5.0, 6.0, 0.3)
-		hud.toast("O portão se fechou! Não há volta."))
+		Fx.flash_light(level_root, Vector3(gate.position.x, floor_y + 2.0, 1.5), Color("#9b6bff"), 5.0, 6.0, 0.3))
 	tw.tween_property(gate, "position:y", floor_y + 0.25, 0.08)
 	tw.tween_property(gate, "position:y", floor_y, 0.1)
 	# o herói não fica preso dentro da grade
@@ -2026,7 +2043,7 @@ func _close_gate() -> void:
 ## Arcos, estátuas, braseiros, estandartes, correntes e escadas quebradas sobre a plataforma do fundo.
 func _build_props_3d() -> void:
 	var x := 4.0
-	while x < W - 3:
+	while x < (W - 3 if tutorial else final_col - 2):
 		var z := rng.randf_range(-3.3, -2.7)
 		match rng.randi() % 6:
 			0:

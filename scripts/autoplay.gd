@@ -41,6 +41,9 @@ func _think(delta: float) -> void:
 		pl.iframes = 0.0
 		pl.take_damage(999, pl.global_position.x + 1.0)   # teste da explosão em pixels
 		return
+	if "--plattest" in OS.get_cmdline_user_args() and game.arena != null and game.arena.fighting:
+		_platform_test(pl)
+		return
 	if "--tenttest" in OS.get_cmdline_user_args():
 		_tentacle_test(pl)
 		return
@@ -311,3 +314,25 @@ func _tentacle_test(pl) -> void:
 		Input.action_press("attack")
 	if "--cut" in args and tent_state != "hold" and Engine.get_physics_frames() % 8 < 2:
 		Input.action_press("attack")
+
+
+# ---------------------------------------------------------------- Teste das miniplataformas (--boss --plattest)
+
+var plat_t := 0.0
+
+## Fica embaixo da 1ª plataforma, pula reto (tem de atravessar por baixo e pousar em cima) e espera rachar.
+func _platform_test(pl) -> void:
+	for a in ["move_left", "move_right", "attack"]:
+		Input.action_release(a)
+	pl.hp = pl.max_hp
+	pl.iframes = 0.5
+	var f: Dictionary = game.arena.plats[0]
+	plat_t += get_physics_process_delta_time()
+	if absf(pl.global_position.x - float(f["x"])) > 0.3 and pl.is_on_floor():
+		Input.action_press("move_right" if pl.global_position.x < float(f["x"]) else "move_left")
+	elif pl.is_on_floor() and pl.global_position.y < 3.0 and f["state"] == "ready" and jump_hold <= 0.0:
+		Input.action_press("jump")
+		jump_hold = 0.5
+	if Engine.get_physics_frames() % 20 == 0:
+		var b = game.boss
+		print("PT t=%.1f y=%.2f chao=%s plat=%s | chefe x=%.1f y=%.2f %s" % [plat_t, pl.global_position.y, pl.is_on_floor(), f["state"], b.global_position.x if is_instance_valid(b) else 0.0, b.global_position.y if is_instance_valid(b) else 0.0, b.state if is_instance_valid(b) else ""])

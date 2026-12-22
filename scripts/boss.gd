@@ -19,6 +19,7 @@ var combo_left := 0
 var charges_left := 0
 var charge_hit := false
 var columns: Array = []        # perigos que caem do céu: {"x", "t", "node", "mat", "dmg"}
+var roar_t := 0.0              # rugido da cena de chegada (arena.gd)
 var waves: Array = []          # ondas no chão: {"node", "dir", "life"}
 
 
@@ -56,6 +57,7 @@ func enraged() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	roar_t -= delta
 	_update_hazards(delta)
 	if aggro and not raged and not dead and enraged() and max_hp > 0:
 		raged = true
@@ -432,6 +434,8 @@ func _die(dir: float, reward: bool) -> void:
 
 func _frame() -> Texture2D:
 	var slow := int(t * 3.0) % 2
+	if roar_t > 0.0:
+		return art["special"][0]
 	if (dazed_t > 0.0 or pinned_t > 0.0) and not (state == "pinned" and bid in ["jarl", "thrym"]):
 		return art["down"][slow]
 	match state:
@@ -453,6 +457,8 @@ func _frame() -> Texture2D:
 			return art["special"][0]
 		"charge":
 			return art["special"][1 if int(t * 10.0) % 2 == 0 else 2]
+	if not aggro:
+		return art["walk"][slow]       # respira enquanto espera
 	if absf(velocity.x) > 0.3 or bid == "volva":
 		return art["walk"][int(t * fps) % 4]
 	return art["walk"][0]

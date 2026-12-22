@@ -216,6 +216,26 @@ func _physics_process(delta: float) -> void:
 		_held(delta)
 		return
 
+	if game.in_intro():
+		# cena de chegada ao chefe: o herói assiste parado e nada o machuca
+		attack_step = -1
+		dash_t = 0.0
+		charge_t = 0.0
+		lunge_t = 0.0
+		hurt_t = 0.0
+		stagger_t = 0.0
+		special_anim_t = 0.0
+		slam = false
+		gliding = false
+		crouching = false
+		iframes = maxf(iframes, 0.3)
+		facing = 1
+		velocity.x = move_toward(velocity.x, 0.0, 40.0 * delta)
+		velocity.y = maxf(velocity.y - GRAVITY * delta, -MAX_FALL)
+		move_and_slide()
+		_animate(delta)
+		return
+
 	dash_cd -= delta
 	bolt_cd -= delta
 	throw_t -= delta

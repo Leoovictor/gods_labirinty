@@ -11,6 +11,8 @@ var state
 var t := 0.0
 var bg: TextureRect
 var title: Control
+var bolt_glow: TextureRect
+var rift_glow: TextureRect
 var options: Array = []      # [{"id", "label"}]
 var labels: Array = []
 var idx := 0
@@ -56,12 +58,16 @@ func _build() -> void:
 	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	bg.size = Vector2(1280, 720) * 1.06
 	add_child(bg)
+	if art_name == "title_art_brasil":
+		# luzes vivas sobre a arte: o raio de Zeus e a fenda violeta no céu (posição em fração da imagem)
+		bolt_glow = _glow(Vector2(0.875, 0.45), 330.0, Color("#44e6de"))
+		rift_glow = _glow(Vector2(0.62, 0.3), 620.0, Color("#8a4dff"))
 	add_child(Ui.embers(Color("#ffd36b"), 50))
 	# Sombra à esquerda para o título e o menu ficarem legíveis sobre a arte.
 	var side := TextureRect.new()
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	grad.colors = PackedColorArray([Color(0.02, 0.02, 0.07, 0.92), Color(0.02, 0.02, 0.07, 0.6), Color(0.02, 0.02, 0.07, 0.0)])
+	grad.colors = PackedColorArray([Color(0.02, 0.02, 0.07, 0.75), Color(0.02, 0.02, 0.07, 0.4), Color(0.02, 0.02, 0.07, 0.0)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill_from = Vector2(0, 0)
@@ -71,7 +77,7 @@ func _build() -> void:
 	side.stretch_mode = TextureRect.STRETCH_SCALE
 	Ui.place(side, 0.0, 0.0, 0, 0, 760, 720)
 	add_child(side)
-	add_child(Ui.vignette(0.75))
+	add_child(Ui.vignette(0.45))
 
 	# Logo gerado com o ChatGPT (art_src/logo, logo_a). Alternativa em assets/logo_alt.png.
 	if ResourceLoader.exists("res://assets/logo.png"):
@@ -120,6 +126,27 @@ func _build() -> void:
 		get_tree().create_timer(1.0).timeout.connect(func(): _choose("new"))
 
 
+func _glow(at: Vector2, size: float, color: Color) -> TextureRect:
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(color, 0.55), Color(color, 0.0)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	var r := TextureRect.new()
+	r.texture = gt
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.size = Vector2(size, size)
+	r.position = bg.size * at - r.size * 0.5
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	r.material = m
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_child(r)
+	return r
+
+
 func _update_menu() -> void:
 	for i in labels.size():
 		var l: Label = labels[i]
@@ -131,6 +158,11 @@ func _update_menu() -> void:
 func _process(delta: float) -> void:
 	t += delta
 	bg.position = Vector2(-38.0 + sin(t * 0.1) * 30.0, -22.0 + cos(t * 0.08) * 14.0)
+	if bolt_glow != null:
+		bolt_glow.modulate.a = 0.45 + 0.2 * sin(t * 9.0) + 0.15 * sin(t * 23.0)
+		# de vez em quando a fenda relampeja
+		var f := fmod(t, 5.0)
+		rift_glow.modulate.a = 0.25 + 0.1 * sin(t * 1.4) + (0.55 * maxf(0.0, sin(f * 26.0)) if f < 0.35 else 0.0)
 	title.modulate = Color(1, 1, 1) * (1.0 + 0.06 * sin(t * 2.0))
 	title.scale = Vector2.ONE * (1.0 + 0.012 * sin(t * 1.3))     # respira devagar
 	if busy:
