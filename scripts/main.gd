@@ -55,6 +55,9 @@ var plea_played := false
 var rescued := false
 var game_over := false
 var shake := 0.0
+var quake_t := 0.0             # terremoto (martelada do Thrym): a tela inteira vibra
+var quake_len := 1.0
+var quake_amp := 0.0
 var cam_focus := Vector3.ZERO
 var time := 0.0
 var hitstop_depth := 0
@@ -655,6 +658,7 @@ func _process(delta: float) -> void:
 	var arm := Vector3(0.0, 1.6 * cam_zoom / 14.0, cam_zoom).rotated(Vector3.UP, cam_yaw)
 	camera.position = focus + arm + off
 	camera.look_at(focus + off * 0.6, Vector3.UP)
+	_update_quake(delta)
 	# heróis e vilões viram junto, para continuarem de frente para a câmera
 	player.pivot.rotation.y = cam_yaw
 	for e in enemies:
@@ -666,6 +670,58 @@ func _process(delta: float) -> void:
 		plea_played = true
 		_close_gate()
 		arena.begin()          # cena de chegada; a luta começa quando ela termina
+
+
+## Terremoto: tranco para baixo, vibração que vai sumindo, tela inclinando, interface tremendo e poeira do teto.
+func quake(amp: float, time: float) -> void:
+	quake_amp = amp
+	quake_len = time
+	quake_t = time
+	hitstop(0.08)
+	Som.play("thunder", -3.0, 0.05, 0.55)
+	# pedrinhas e pó se soltam do teto
+	var p := Fx.embers(Color.WHITE, 90, Vector3(10.0, 0.6, 1.6), 1.3, 1.5)
+	p.preprocess = 0.0
+	p.one_shot = true
+	p.explosiveness = 0.55
+	var pm: ParticleProcessMaterial = p.process_material
+	pm.direction = Vector3(0, -1, 0)
+	pm.gravity = Vector3(0, -13.0, 0)
+	pm.scale_min = 0.5
+	pm.scale_max = 1.8
+	pm.color_ramp = null
+	var q := QuadMesh.new()
+	q.size = Vector2(0.11, 0.11)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color("#8f8798")
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	q.material = m
+	p.draw_pass_1 = q
+	p.position = Vector3(cam_focus.x, cam_focus.y + 5.0, 0.0)
+	p.visibility_aabb = AABB(Vector3(-14, -16, -4), Vector3(28, 20, 8))
+	level_root.add_child(p)
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+	for t in torches:
+		var l: OmniLight3D = t["light"]
+		if absf(l.global_position.x - cam_focus.x) < 14.0:
+			Fx.burst(level_root, l.global_position, l.light_color, 10, 3.5, 0.6)
+
+
+func _update_quake(delta: float) -> void:
+	if quake_t <= 0.0:
+		return
+	quake_t -= delta
+	if quake_t <= 0.0:
+		hud.offset = Vector2.ZERO
+		return
+	var k := quake_t / quake_len
+	var a := quake_amp * k * k
+	var e := quake_len - quake_t
+	camera.position += Vector3(sin(e * 71.0) * 0.16, -cos(e * 58.0) * 0.34, 0.0) * a
+	camera.rotate_object_local(Vector3.BACK, sin(e * 47.0) * 0.022 * a)
+	hud.offset = Vector2(sin(e * 83.0) * 7.0, -cos(e * 64.0) * 11.0) * a
 
 
 func in_intro() -> bool:

@@ -316,7 +316,7 @@ func _ai_thrym(delta: float, dx: float, dy: float) -> void:
 
 ## Pancada no chão: duas ondas correm pela arena e o martelo fica preso.
 func _smash() -> void:
-	game.shake = maxf(game.shake, 1.1)
+	game.quake(1.0, 0.9)
 	Som.play("hit_heavy")
 	var at := global_position + Vector3(facing * (half.x + 0.8), 0.1, 0.3)
 	Fx.burst(game.level_root, at, Color(info["color"]), 60, 8.0, 0.6)

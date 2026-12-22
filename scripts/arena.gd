@@ -17,9 +17,10 @@ const THEMES := {
 	"hati": {"ambient": "#6f82b8", "fog": "#1c2748", "moon": "#dfe8ff", "weather": "dust"},
 	"thrym": {"ambient": "#6a6a86", "fog": "#30281c", "moon": "#ffe7a0", "weather": "storm"},
 }
-## Miniplataformas: x a partir da entrada e altura acima do chão (o pulo simples sobe ~3.3).
-const PLATFORMS := [Vector2(7.0, 2.4), Vector2(14.0, 2.7), Vector2(20.5, 2.4)]
-const PLAT_W := 2.0
+## Miniplataformas: uma em cada canto da arena, longe do caminho do chefe (x a partir da entrada, altura acima do chão;
+## o pulo simples sobe ~3.3).
+const PLATFORMS := [Vector2(2.3, 2.4), Vector2(29.0, 2.4)]
+const PLAT_W := 1.4
 const STAND_MAX := 1.8         # tempo parado em cima até rachar
 const RESPAWN := 4.0
 
