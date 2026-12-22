@@ -22,6 +22,7 @@ const COMBO_DAMAGE := [12, 15, 26]
 const ATTACK_TIME := [0.26, 0.26, 0.4]
 const ATTACK_HIT_AT := [0.06, 0.06, 0.12]
 const SPECIAL_MAX := 100.0
+const SWING_HAND := 34.0 / 18.0   # altura das mãos no quadro zeus_pf_swing
 const PARRY_WINDOW := 0.22      # janela para aparar (s)
 const PARRY_COOLDOWN := 0.5
 const HALF_STAND := 0.68
@@ -55,6 +56,11 @@ var bolt_cd := 0.0
 var iframes := 0.0
 var hurt_t := 0.0
 var stagger_t := 0.0
+var grabbed_by = null               # tentáculo que está apertando o herói
+var throw_a := Vector3.ZERO         # arremesso de volta à beirada: de, para, tempo
+var throw_b := Vector3.ZERO
+var tossed_t := 0.0
+const TOSS_TIME := 0.5
 # Gancho: o herói se prende com um laço de luz e balança como pêndulo
 const HOOK_G := 28.0
 const HOOK_LEN := 3.35              # do gancho até os pés
@@ -65,7 +71,7 @@ var hook_lock := 0.0                # não gruda de novo no gancho que acabou de
 var hook_a := 0.0
 var hook_w := 0.0
 var hook_len := HOOK_LEN
-var hook_rope: MeshInstance3D
+var hook_rope = null            # raio de Zeus (sprite) ou faixa de luz (outros heróis)
 var aegis := 0                     # Bênção de Atena (loja): golpes anulados restantes nesta tentativa
 var dizzy_t := 0.0                 # atordoado por golpe do Guardião: estrelas girando sobre a cabeça
 var dizzy_fx_t := 0.0
@@ -84,6 +90,8 @@ var anim_attack: Array
 var anim_hits: Array = []      # combo próprio do herói: [golpe 1, golpe 2, golpe 3], 4 quadros cada (art_src/sprites/*_attack_sheet)
 var anim_walk: Array        # novas folhas do ChatGPT (art_src/sprites); vazias se o herói não tiver
 var anim_dash: Array
+var anim_swing: Array          # pendurado no gancho (01 pernas para trás .. 07 pernas para a frente)
+var anim_hookbolt: Array       # o raio que serve de corda
 var anim_hurt: Array
 var anim_finisher: Array
 var anim_special: Array
@@ -174,6 +182,8 @@ func setup(g, pos: Vector3) -> void:
 	anim_slam = Art.frames_opt(prefix + "_slam")
 	anim_ride = Art.frames_opt(prefix + "_ride")
 	anim_cloud = Art.frames_opt(prefix + "_cloud")
+	anim_swing = Art.frames_opt(prefix + "_swing", 7)
+	anim_hookbolt = Art.frames_opt(prefix.replace("_pf", "") + "_hookbolt")
 	if anim_special.is_empty():
 		# Iansã e Oxalá: os quadros 3-4 do ataque são o especial; o golpe final usa os quadros 1-2.
 		anim_special = [anim_attack[1], anim_attack[2], anim_attack[3], anim_attack[3]]
@@ -200,6 +210,10 @@ func _physics_process(delta: float) -> void:
 		velocity.y = maxf(velocity.y - GRAVITY * delta, -MAX_FALL)
 		move_and_slide()
 		_animate(delta)
+		return
+
+	if grabbed_by != null or tossed_t > 0.0:
+		_held(delta)
 		return
 
 	dash_cd -= delta
@@ -662,8 +676,14 @@ func _animate(delta: float) -> void:
 	var k_sp := 1.0 - special_anim_t / SPECIAL_ANIM
 	if dead:
 		return
+	elif grabbed_by != null or tossed_t > 0.0:
+		tex = anim_hurt[int(anim_t * 8.0) % 2] if not anim_hurt.is_empty() else anim_jump[2]
+		lean = sin(anim_t * 16.0) * 0.2 if grabbed_by != null else -facing * 0.6
 	elif hook != null:
-		tex = anim_jump[1] if absf(hook_w) > 1.2 else anim_jump[2]
+		if anim_swing.is_empty():
+			tex = anim_jump[1] if absf(hook_w) > 1.2 else anim_jump[2]
+		else:
+			tex = anim_swing[clampi(int(round(3.0 + 3.6 * hook_a * facing / HOOK_MAX)), 0, 6)]
 		lean = hook_a
 	elif lunge_t > 0.0:
 		tex = anim_special[2] if anim_special.size() > 2 else anim_attack[1]
@@ -752,6 +772,8 @@ func _animate(delta: float) -> void:
 	sprite.position.y = tex.get_height() * 0.5 * Art.PX   # quadros grandes (golpe final, especial) mantêm os pés no chão
 	pivot.scale = Vector3(sx + squash.x, sy + squash.y, 1.0)
 	pivot.rotation.z = lerpf(pivot.rotation.z, lean, clampf(15.0 * delta, 0.0, 1.0))
+	if hook != null:
+		pivot.rotation.z = hook_a          # as mãos ficam coladas no raio
 	sprite.visible = not (hurt_t > 0.0 and int(anim_t * 24.0) % 2 == 0) or dead
 
 
@@ -873,7 +895,11 @@ func _grab_hook(h: Node3D) -> void:
 		hook_w = facing * 1.2
 	Som.play("bolt", -8.0, 0.05, 1.5)
 	Fx.burst(game.level_root, h.position + Vector3(0, 0, 0.2), fx_color, 16, 3.5, 0.35)
-	if hook_rope == null:
+	if hook_rope == null and not anim_hookbolt.is_empty():
+		hook_rope = Art.sprite(anim_hookbolt[0], 1.0, false)
+		hook_rope.modulate = Color(1.6, 1.6, 1.6)
+		game.level_root.add_child(hook_rope)
+	elif hook_rope == null:
 		hook_rope = MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.07, 1.0, 0.03)
@@ -906,11 +932,17 @@ func _swing(delta: float, input_x: float) -> void:
 		var to := global_position - hook.position
 		hook_a = clampf(atan2(to.x, -to.y), -HOOK_MAX, HOOK_MAX)
 		hook_w *= -0.4
-	var hand := global_position + Vector3(-sin(hook_a), cos(hook_a), 0.0) * 1.5
+	var hand := global_position + Vector3(-sin(hook_a), cos(hook_a), 0.0) * (1.5 if anim_swing.is_empty() else SWING_HAND)
 	var rope := hook.position - hand
 	hook_rope.position = (hand + hook.position) * 0.5 + Vector3(0, 0, 0.1)
 	hook_rope.rotation.z = atan2(-rope.x, rope.y)
-	hook_rope.scale.y = maxf(0.05, rope.length())
+	if anim_hookbolt.is_empty():
+		hook_rope.scale.y = maxf(0.05, rope.length())
+	else:
+		var bolt: Texture2D = anim_hookbolt[int(anim_t * 14.0) % anim_hookbolt.size()]
+		hook_rope.texture = bolt
+		hook_rope.flip_h = int(anim_t * 7.0) % 2 == 0
+		hook_rope.scale.y = maxf(0.05, (rope.length() + 0.25) / (bolt.get_height() * Art.PX))
 	if Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("interact"):
 		var dir := signf(input_x) if absf(input_x) > 0.1 else signf(hook_w)
 		var tang := hook_w * hook_len
@@ -936,3 +968,76 @@ func _drop_hook() -> void:
 	hook = null
 	if hook_rope != null:
 		hook_rope.visible = false
+
+
+# ---------------------------------------------------------------- Agarrado pelo tentáculo
+
+func grab(by) -> void:
+	_drop_hook()
+	grabbed_by = by
+	velocity = Vector3.ZERO
+	attack_step = -1
+	dash_t = 0.0
+	charge_t = 0.0
+	lunge_t = 0.0
+	slam = false
+	gliding = false
+	hurt_t = 0.0
+
+
+func _held(delta: float) -> void:
+	iframes = maxf(iframes, 0.2)          # enquanto preso, só o aperto machuca
+	velocity = Vector3.ZERO
+	if tossed_t > 0.0:
+		tossed_t -= delta
+		var k := clampf(1.0 - tossed_t / TOSS_TIME, 0.0, 1.0)
+		global_position = throw_a.lerp(throw_b, k) + Vector3(0, sin(k * PI) * 1.6, 0)
+		if tossed_t <= 0.0:
+			safe_pos = throw_b
+			iframes = 1.2
+			hurt_t = 1.0
+			stagger_t = 0.1
+			Fx.dust(game.level_root, global_position + Vector3(0, 0.06, 0.3), 16, 4.0, Color("#d9c7a0"), 0.2)
+			Som.play("land", -3.0)
+		_animate(delta)
+		return
+	if not is_instance_valid(grabbed_by) or grabbed_by.dead:
+		grabbed_by = null
+		return
+	for a in ["attack", "jump", "dash"]:
+		if Input.is_action_just_pressed(a):
+			grabbed_by.struggle()
+			squash = Vector2(0.15, -0.12)
+	if grabbed_by != null:
+		global_position = global_position.lerp(grabbed_by.grip() - Vector3(0, 0.8, 0), clampf(16.0 * delta, 0.0, 1.0))
+	_animate(delta)
+
+
+## Aperto: tira saúde sem soltar nem empurrar.
+func squeeze(amount: int) -> void:
+	if dead or game.game_over:
+		return
+	if passive_kit == "ogum":
+		amount = maxi(1, int(round(amount * 0.75)))
+	hp = maxi(0, hp - amount)
+	since_hurt = 0.0
+	squash = Vector2(-0.2, 0.15)
+	Som.play("hurt", -3.0)
+	Fx.damage_number(game.level_root, global_position + Vector3(0, 1.9, 0.6), str(amount), Color("#ff5a5a"), false)
+	Fx.burst(game.level_root, global_position + Vector3(0, 0.8, 0.4), Color("#9b7bff"), 12, 3.0, 0.35)
+	game.shake = maxf(game.shake, 0.4)
+	if hp <= 0:
+		dead = true
+		grabbed_by = null
+		explode()
+		game.on_player_died()
+
+
+## Solto: voa em arco até a beirada `to`.
+func throw_to(to: Vector3) -> void:
+	grabbed_by = null
+	throw_a = global_position
+	throw_b = to + Vector3(0, 0.05, 0)
+	tossed_t = TOSS_TIME
+	facing = 1 if to.x > global_position.x else -1
+	Som.play("jump", -4.0, 0.05, 0.8)

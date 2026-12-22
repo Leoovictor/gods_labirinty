@@ -14,7 +14,7 @@ const DataS = preload("res://scripts/data.gd")
 
 const NAMES := {
 	"brute": "Draugr", "wolf": "Lobo de gelo", "flyer": "Obsessor",
-	"caster": "Feiticeira", "boss": "Guardião da Sombra", "portal": "Portal da sombra", "dummy": "Boneco de treino",
+	"caster": "Feiticeira", "boss": "Guardião da Sombra", "portal": "Portal da sombra", "dummy": "Boneco de treino", "tentacle": "Tentáculo do fosso",
 }
 
 var game
@@ -98,7 +98,7 @@ func setup(g, k: String, pos: Vector3) -> void:
 			half = Vector2(0.75, 0.5)
 			fps = 10.0
 			frames = Art.frames("frostwolf")
-		"boss":
+		"boss", "tentacle":
 			_setup_boss()
 		"dummy":
 			# boneco de treino (Fase 0): não anda nem ataca
@@ -179,7 +179,7 @@ func setup(g, k: String, pos: Vector3) -> void:
 	_build_bar()
 
 
-## Vida, dano e arte do chefe: ver boss.gd.
+## Vida, dano e arte própria dos chefes (boss.gd) e do tentáculo do fosso (tentacle.gd).
 func _setup_boss() -> void:
 	pass
 

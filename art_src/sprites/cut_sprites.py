@@ -101,6 +101,32 @@ def cut_ride(sheet, base, row, height=36, canvas=(96, 64), colors=24):
     print(base, len(group), canvas)
 
 
+def cut_swing(sheet, base, bolt, scale=0.12, canvas=(64, 44), fist=(155, 59), hand_row=10, colors=28):
+    """Herói pendurado no raio (folha 3x4): as mãos ficam sempre no mesmo ponto do quadro (coluna do meio, linha hand_row).
+    Ordem de saída 01..07: pernas para trás -> embaixo -> pernas para a frente. Linha 3: o raio que serve de corda."""
+    path = os.path.join(HERE, sheet + '.png')
+    if not os.path.exists(path):
+        print('falta', sheet); return
+    cells, _ = cells_of(keyed(path), 3, 4)
+    for name, picks, cv in [(base, [cells[1][3], cells[1][2], cells[1][1]] + cells[0], canvas), (bolt, cells[2], (12, 34))]:
+        smalls = []
+        for c in picks:
+            b = c.getbbox(); part = c.crop(b)
+            smalls.append((part.resize((max(1, round(part.width * scale)), max(1, round(part.height * scale))), Image.BOX), b))
+        strip = Image.new('RGBA', (sum(s.width for s, _ in smalls), max(s.height for s, _ in smalls)))
+        x0 = 0
+        for s, _ in smalls:
+            strip.alpha_composite(s, (x0, 0)); x0 += s.width
+        palette = strip.convert('RGB').quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        for i, (s, b) in enumerate(smalls):
+            x = round(cv[0] / 2 + (b[0] - fist[0]) * scale)
+            y = round(hand_row + (b[1] - fist[1]) * scale) if name == base else (cv[1] - s.height) // 2
+            f = Image.new('RGBA', cv)
+            f.alpha_composite(quantized(s, palette), (max(0, min(cv[0] - s.width, x)), max(0, min(cv[1] - s.height, y))))
+            save(f'{name}_{i + 1:02d}', f)
+        print(name, len(smalls), cv)
+
+
 def align(im, ref, r=8):
     """Desloca `im` (inteiro, até r px) para casar com `ref`: a cabeça não pula entre os quadros."""
     A = np.asarray(ref.convert('RGBA')).astype(np.float32)
@@ -174,6 +200,8 @@ if __name__ == '__main__':
         # dash do Zeus: linha 0 = surfando no raio, linha 1 = montado na nuvem
         cut_ride('zeus_dash_sheet', 'zeus_pf_ride', 0, height=30)   # Zeus agachado ~24 px (em pé: 29)
         cut_ride('zeus_dash_sheet', 'zeus_pf_cloud', 1, height=31)
+    if not only or 'swing' in only:
+        cut_swing('zeus_swing_sheet', 'zeus_pf_swing', 'zeus_hookbolt')
     if not only or 'oracle' in only:
         # o Oráculo fica em art_src/oracle
         HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'oracle')

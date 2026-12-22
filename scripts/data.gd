@@ -48,6 +48,8 @@ const BOSSES := {
 const FOE_HP := [1.0, 1.15, 1.3, 1.5]
 const FOE_DAMAGE := [1.0, 1.1, 1.25, 1.4]
 const PORTAL_WAVES := [3, 3, 4, 4]
+## Quantos fossos têm um tentáculo escondido em cada fase (scripts/tentacle.gd).
+const TENTACLES := [1, 2, 2, 3]
 
 ## FASE 0 · treino na Encruzilhada da Chegada (sem deus preso). Placas 1..8: [texto da placa, fala do Oráculo].
 const TUTORIAL_PHASE := {"name": "Treino na Encruzilhada", "god": "", "torch": "#ffb86b"}
@@ -347,7 +349,7 @@ const MAX_POTIONS := 3
 const PHASE_RELICS := {0: ["martelo"], 1: ["oxe", "brasa"], 2: ["lanca", "semente"], 3: ["leque", "corrente"], 4: ["egide"]}
 
 ## ---------------------------------------------------------------- PONTOS
-const SCORE := {"flyer": 60, "brute": 90, "wolf": 80, "caster": 90, "draugr": 100, "portal": 250, "boss": 1500, "dummy": 10}
+const SCORE := {"flyer": 60, "brute": 90, "wolf": 80, "caster": 90, "draugr": 100, "portal": 250, "tentacle": 120, "boss": 1500, "dummy": 10}
 const SCORE_PARRY := 150
 const SCORE_CLEAR := 2000
 const SCORE_LIFE := 500

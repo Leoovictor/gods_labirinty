@@ -41,6 +41,9 @@ func _think(delta: float) -> void:
 		pl.iframes = 0.0
 		pl.take_damage(999, pl.global_position.x + 1.0)   # teste da explosão em pixels
 		return
+	if "--tenttest" in OS.get_cmdline_user_args():
+		_tentacle_test(pl)
+		return
 	if "--bossplat" in OS.get_cmdline_user_args() and game.boss != null and is_instance_valid(game.boss):
 		# teste: põe o Guardião numa laje alta e o herói parado no chão longe dele
 		if t < 0.1:
@@ -265,3 +268,46 @@ func _think(delta: float) -> void:
 			jump_hold = 0.4
 	if int(t * 2.0) % 6 == 0:
 		Input.action_press("skip")
+
+
+# ---------------------------------------------------------------- Teste do tentáculo (--tenttest [--parry|--struggle|--cut|--weak])
+
+var tent = null
+var tent_state := ""
+
+func _tentacle_test(pl) -> void:
+	var args := OS.get_cmdline_user_args()
+	if tent_state == "" and tent == null:
+		for e in game.enemies.duplicate():
+			if e.kind == "tentacle" and tent == null:
+				tent = e
+			else:
+				game.enemies.erase(e)
+				e.queue_free()
+		if tent == null:
+			return
+		pl.global_position = Vector3(tent.pit.x - 0.9, 2.1, 0.0)
+		if "--weak" in args:
+			pl.hp = 9
+		return
+	if not is_instance_valid(tent):
+		if tent_state != "morto":
+			tent_state = "morto"
+			print("TT morto t=%.2f heroi x=%.2f y=%.2f hp=%d" % [t, pl.global_position.x, pl.global_position.y, pl.hp])
+		return
+	if tent.state != tent_state:
+		tent_state = tent.state
+		print("TT %s t=%.2f heroi x=%.2f y=%.2f hp=%d tent=%d preso=%s" % [tent_state, t, pl.global_position.x, pl.global_position.y, pl.hp, tent.hp, pl.grabbed_by != null])
+	for a in ["attack", "jump", "move_right"]:
+		Input.action_release(a)
+	if tent_state != "strike":
+		Input.action_release("parry")
+	pl.facing = 1
+	if tent_state in ["hidden", "patrol", "windup"] and pl.tossed_t <= 0.0 and not pl.dead:
+		pl.global_position.x = tent.pit.x - 0.9
+	if "--parry" in args and tent_state == "strike" and not Input.is_action_pressed("parry"):
+		Input.action_press("parry")
+	if "--struggle" in args and tent_state == "hold" and Engine.get_physics_frames() % 4 < 2:
+		Input.action_press("attack")
+	if "--cut" in args and tent_state != "hold" and Engine.get_physics_frames() % 8 < 2:
+		Input.action_press("attack")

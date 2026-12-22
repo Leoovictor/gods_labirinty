@@ -162,3 +162,20 @@ for hero, (h1, h2, h3) in ATTACKS.items():
         f"Row 1, first hit: {h1}. Row 2, second hit: {h2}. Row 3, third and strongest hit: {h3}. "
         "Feet on the same baseline in every frame, the standing frames the same height as the attached sheet. "
         "Same costume, colours and proportions in all 12 frames. " + KEY))
+
+# ---- Zeus pendurado em um raio (ganchos do parkour). cut_sprites.py -> zeus_pf_swing_01..08 e zeus_hookbolt_01..04.
+SHEETS.append(dict(name="zeus_swing_sheet", aspect="1:1", ref="refs/zeus_platform_sheet.png", prompt=STYLE +
+    "Create NEW animation frames for an existing side-view action sprite sheet of Zeus (white hair and beard, gold laurel "
+    "crown, ivory tunic with gold Greek-key hem, bronze bracers, sandals), " + SMALL +
+    "Match the attached sprite sheet EXACTLY in character design, costume, colours, proportions, size and pixel scale. "
+    "Layout: a strict grid of 3 rows and 4 columns with wide empty gaps, every cell the same size. "
+    "Rows 1 and 2: Zeus in side view FACING RIGHT, hanging in the air by both hands from the lower end of a turquoise lightning "
+    "bolt that he grips like a rope: both arms stretched straight up above his head, both fists closed together around the bolt, "
+    "exactly above his body, only a very short piece of glowing bolt visible above and below the fists. Feet off the ground, no "
+    "ground. Zeus the same size in all 8 cells, body fully inside the cell. "
+    "Row 1, swinging forward: chest open, both legs kicked forward to the right with knees bent, hair, beard and tunic blown back "
+    "to the left; 4 frames of a smooth loop. "
+    "Row 2, swinging back: body stretched, legs trailing behind to the left, tunic blown forward to the right; 4 frames of a "
+    "smooth loop. "
+    "Row 3: no character, only one straight vertical turquoise lightning bolt per cell, thin and jagged with a white core, tall and "
+    "narrow, the same height in all 4 cells, its shape flickering from cell to cell. " + KEY))

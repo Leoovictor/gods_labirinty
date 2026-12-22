@@ -10,6 +10,7 @@ const Art = preload("res://scripts/art.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const EnemyScript = preload("res://scripts/enemy.gd")
 const BossScript = preload("res://scripts/boss.gd")
+const TentacleScript = preload("res://scripts/tentacle.gd")
 const Rooms = preload("res://scripts/rooms.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const Data = preload("res://scripts/data.gd")
@@ -369,6 +370,7 @@ func _build_level() -> void:
 	_box(Vector3(0.5, 16.0, -0.5), Vector3(1, 10, 4), mat_stone, true)
 	_box(Vector3(W - 0.5, 16.0, -0.5), Vector3(1, 10, 4), mat_stone, true)
 
+	_place_tentacles()
 	_place_curves()
 	_build_background()
 	_build_curve_corners()
@@ -769,7 +771,7 @@ func on_enemy_killed(e, reward: bool) -> void:
 
 		# às vezes o vilão solta uma gota de cura (mais fácil quando a vida está baixa)
 		var low: bool = player != null and player.hp < player.max_hp * 0.4
-		if e.kind != "dummy" and rng.randf() < (0.3 if low else 0.14):
+		if e.kind != "dummy" and e.kind != "tentacle" and rng.randf() < (0.3 if low else 0.14):
 			spawn_drop("heal_small", Vector3(c.x, c.y, 0.0))
 		if e.kind == "portal" or e == boss:
 			spawn_drop("heal_big", Vector3(c.x, c.y, 0.0))
@@ -1712,6 +1714,58 @@ func _update_energy(delta: float) -> void:
 		o["vel"] = v
 		n.position += v * delta
 		n.scale = Vector3.ONE * (1.0 + 0.15 * sin(float(o["t"]) * 20.0))
+
+
+# ================================================================ Tentáculos nos fossos
+
+var tentacle_hint_shown := false
+
+
+## Sorteia alguns fossos comuns; se faltarem, usa os abismos dos ganchos (entre dois ganchos: pega quem balança baixo).
+func _place_tentacles() -> void:
+	if tutorial:
+		return
+	var small: Array = []
+	var wide: Array = []
+	var c := 1
+	while c < final_col:
+		if _is_solid_char(_cell(c, H - 1)):
+			c += 1
+			continue
+		var c0 := c
+		while c < W and not _is_solid_char(_cell(c, H - 1)):
+			c += 1
+		if c - c0 >= 8:
+			wide.append(Vector2(c0, c))
+		elif c - c0 >= 3:
+			small.append(Vector2(c0, c))
+	var spots: Array = []
+	for list in [small, wide]:
+		for i in range(list.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp = list[i]
+			list[i] = list[j]
+			list[j] = tmp
+		spots.append_array(list)
+	for i in mini(Data.TENTACLES[clampi(state.phase, 1, 4) - 1], spots.size()):
+		var p: Vector2 = spots[i]
+		var x := (p.x + p.y) * 0.5
+		if p.y - p.x >= 8.0:
+			x = p.x + 7.5            # entre o primeiro e o segundo gancho
+			p = Vector2(x - 2.0, x + 2.0)
+		var e = TentacleScript.new()
+		add_child(e)
+		e.pit = p
+		e.setup(self, "tentacle", Vector3(x, 0.0, 0.0))
+		enemies.append(e)
+		if "--hooklog" in OS.get_cmdline_user_args():
+			print("TENTACULO no fosso %.0f-%.0f" % [p.x, p.y])
+
+
+func on_tentacle_seen() -> void:
+	if not tentacle_hint_shown:
+		tentacle_hint_shown = true
+		hud.toast("Tem algo no fosso! Espere o bote e pule, apare (F) ou corte da beirada.")
 
 
 # ================================================================ Ganchos (parkour sobre o abismo)
