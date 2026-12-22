@@ -23,7 +23,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _think(delta: float) -> void:
-	if "--debug" in OS.get_cmdline_user_args() and Engine.get_physics_frames() == 2:
+	if "--debug" in OS.get_cmdline_user_args() and Engine.get_physics_frames() == 30:
 		for row in game.grid:
 			print("G ", row)
 	if game == null or game.player == null or game.player.dead:
@@ -138,6 +138,22 @@ func _think(delta: float) -> void:
 			Input.action_press("move_right" if game.god_pivot.global_position.x > p.x else "move_left")
 		return
 
+	if "--trace" in OS.get_cmdline_user_args():
+		print("T x=%.2f y=%.2f v=(%.1f,%.1f) chao=%s jh=%.2f pulo=%s stag=%.1f atk=%d safe=%.1f" % [p.x, p.y, pl.velocity.x, pl.velocity.y, pl.is_on_floor(), jump_hold, Input.is_action_pressed("jump"), pl.stagger_t, pl.attack_step, pl.safe_pos.x])
+	# Ganchos: prende no que estiver à frente, solta quando o balanço vai para a frente
+	if pl.hook != null:
+		Input.action_press("move_right")
+		if pl.hook_a > 0.35 and pl.hook_w > 0.5 and jump_hold <= -0.05:
+			Input.action_press("jump")
+			jump_hold = 0.05
+		return
+	if not pl.is_on_floor() and pl.coyote_t <= 0.0 and game.in_hook_zone(p.x, 1.0):
+		Input.action_press("move_right")
+		var hk = game.nearest_hook(pl)
+		if hk != null and (hk["node"] as Node3D).position.x > p.x - 0.3 and (pl.velocity.y < 6.0) and jump_hold <= -0.05:
+			Input.action_press("jump")
+			jump_hold = 0.05
+		return
 	stuck_t = stuck_t + delta if absf(p.x - last_x) < 0.02 else 0.0
 	long_stuck = long_stuck + delta if absf(p.x - last_x) < 0.05 else maxf(0.0, long_stuck - delta * 0.2)
 	last_x = p.x
@@ -159,7 +175,8 @@ func _think(delta: float) -> void:
 		stuck_t = 0.0
 		return
 	# no ar sobre um buraco largo: dash para alcançar o outro lado
-	if not pl.is_on_floor() and pl.velocity.y < 2.0 and not game._solid_at(p + Vector3(0, -1.5, 0)) and not game._solid_at(p + Vector3(0, -3.5, 0)):
+	if not pl.is_on_floor() and pl.velocity.y < 2.0 and not game._solid_at(p + Vector3(0, -1.5, 0)) and not game._solid_at(p + Vector3(0, -3.5, 0)) \
+			and not game._solid_at(Vector3(p.x + maxf(0.5, (p.y - 2.0) * 0.8), 1.5, 0)):
 		Input.action_press("dash")
 	var target_dir := 1.0
 	var nearest = null
@@ -187,6 +204,24 @@ func _think(delta: float) -> void:
 			and absf(b.global_position.x - p.x) < 5.0 and jump_hold <= 0.0:
 		Input.action_press("jump")     # pula a onda de choque do salto do Guardião
 		jump_hold = 0.5
+	if b != null and is_instance_valid(b) and not b.dead and b.aggro:
+		# desvia dos perigos do chefe: colunas do céu, ondas no chão e investida
+		for c in b.columns:
+			if not c["done"] and float(c["t"]) < 0.5 and absf(float(c["x"]) - p.x) < 1.0:
+				Input.action_press("move_right" if p.x > float(c["x"]) else "move_left")
+				return
+		var threat := false
+		for w in b.waves:
+			var rx: float = (w["node"] as Node3D).position.x - p.x
+			threat = threat or (absf(rx) < 2.2 and rx * float(w["dir"]) < 0.0)
+		if b.state == "charge" and (p.x - b.global_position.x) * b.facing > 0.0 and absf(p.x - b.global_position.x) < 4.5:
+			threat = true
+			Input.action_press("move_left" if b.facing > 0 else "move_right")
+			if absf(p.x - b.global_position.x) < 2.8:
+				Input.action_press("dash")
+		if threat and pl.is_on_floor() and jump_hold <= 0.0:
+			Input.action_press("jump")
+			jump_hold = 0.4
 	if pl.hp < pl.max_hp * 0.4 and game.state.potions > 0:
 		Input.action_press("potion")
 	if nearest != null and best < 2.2:
@@ -205,7 +240,7 @@ func _think(delta: float) -> void:
 			attack_t = 0.12
 		if pl.special >= pl.SPECIAL_MAX:
 			Input.action_press("special")
-		if nearest == b and b.state == "windup" and best < 3.0:
+		if nearest == b and b.state == "windup" and best < 4.2:
 			# o padrão do Guardião: apara quando ele brilha vermelho (fim da preparação do golpe)
 			if b.state_t < 0.14 and pl.parry_cd <= 0.0:
 				Input.action_press("parry")
@@ -222,5 +257,11 @@ func _think(delta: float) -> void:
 			jump_hold = 0.4
 		if nearest != null and best > 3.0 and best < 8.0:
 			Input.action_press("bolt")
+	# lutando na beirada: pula em vez de andar para dentro do buraco
+	for d in [["move_right", 1.0], ["move_left", -1.0]]:
+		if Input.is_action_pressed(d[0]) and pl.is_on_floor() and jump_hold <= 0.0 \
+				and not game._solid_at(p + Vector3(0.7 * float(d[1]), -0.5, 0.0)) and not game._solid_at(p + Vector3(0.7 * float(d[1]), -2.5, 0.0)):
+			Input.action_press("jump")
+			jump_hold = 0.4
 	if int(t * 2.0) % 6 == 0:
 		Input.action_press("skip")

@@ -5,11 +5,12 @@ extends CharacterBody3D
 ##   flyer  → Obsessor (espírito da sombra): voa (colide com o cenário), paira longe e atira orbes de sombra; às vezes mergulha.
 ##   (o Draugr às vezes arremessa um machado de gelo; o Guardião solta um leque de orbes a cada 4 ataques)
 ##   caster → Feiticeira-maldição: flutua e lança bolas de fogo.
-##   boss   → Guardião da Sombra: um Draugr enorme; a cada 3 ataques pula e solta uma onda de choque.
+##   boss   → um chefe diferente por fase (scripts/boss.gd); aqui ficam a couraça de sombra e a luta base do Jarl Draugr.
 ##   portal → Portal da sombra: não anda; quando Zeus chega perto, solta ondas de vilões até ser destruído.
 
 const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
+const DataS = preload("res://scripts/data.gd")
 
 const NAMES := {
 	"brute": "Draugr", "wolf": "Lobo de gelo", "flyer": "Obsessor",
@@ -24,6 +25,8 @@ var dead := false
 var facing := -1
 var half := Vector2(0.4, 0.75)
 var scale_f := 1.0
+var sprite_scale := -1.0        # chefes: arte própria já no tamanho certo
+var dmg_k := 1.0
 var damage := 14
 var contact_damage := 8
 var aggro := true
@@ -96,14 +99,7 @@ func setup(g, k: String, pos: Vector3) -> void:
 			fps = 10.0
 			frames = Art.frames("frostwolf")
 		"boss":
-			hp = 340
-			damage = 24
-			contact_damage = 12
-			scale_f = 2.0
-			half = Vector2(0.4, 0.8) * 2.0
-			aggro = false
-			tint = Color(0.85, 0.7, 1.15)
-			frames = Art.frames("draugr")
+			_setup_boss()
 		"dummy":
 			# boneco de treino (Fase 0): não anda nem ataca
 			hp = 45
@@ -121,6 +117,14 @@ func setup(g, k: String, pos: Vector3) -> void:
 		_:
 			hp = 70
 			frames = Art.frames("draugr")
+	if kind != "boss" and kind != "dummy" and not game.tutorial:
+		# dificuldade da fase
+		var lv := clampi(game.state.phase, 1, 4) - 1
+		hp = int(hp * float(DataS.FOE_HP[lv]))
+		dmg_k = DataS.FOE_DAMAGE[lv]
+		damage = int(round(damage * dmg_k))
+		contact_damage = int(round(contact_damage * dmg_k))
+		waves_left = DataS.PORTAL_WAVES[lv]
 	max_hp = hp
 	if flying:
 		collision_mask = 9     # voadores agora batem nas paredes e no chão (antes atravessavam o cenário)
@@ -136,7 +140,7 @@ func setup(g, k: String, pos: Vector3) -> void:
 
 	pivot = Node3D.new()
 	add_child(pivot)
-	sprite = Art.sprite(frames[0], scale_f, kind == "portal")
+	sprite = Art.sprite(frames[0], sprite_scale if sprite_scale > 0.0 else scale_f, kind == "portal")
 	sprite.modulate = tint
 	if kind == "portal":
 		sprite.position.z = -1.0
@@ -173,6 +177,18 @@ func setup(g, k: String, pos: Vector3) -> void:
 	else:
 		glow.free()
 	_build_bar()
+
+
+## Vida, dano e arte do chefe: ver boss.gd.
+func _setup_boss() -> void:
+	pass
+
+
+## Orbe devolvido acertou o chefe: a couraça abre.
+func orb_returned() -> void:
+	dazed_t = maxf(dazed_t, 1.6)
+	stun = maxf(stun, 1.2)
+	_stunned_fx("ATORDOADO!")
 
 
 func display_name() -> String:
@@ -380,7 +396,7 @@ func _ranged() -> void:
 		for a in [-0.25, 0.0, 0.25]:
 			game.spawn_enemy_shot(from, Vector3(facing * cos(a), sin(a) + 0.05, 0.0).normalized(), 14, Color("#9b6bff"), 7.0, self)
 	else:
-		game.spawn_enemy_shot(from, Vector3(facing, 0.08, 0.0).normalized(), 12, Color("#bfe8ff"), 9.0, self)
+		game.spawn_enemy_shot(from, Vector3(facing, 0.08, 0.0).normalized(), int(12 * dmg_k), Color("#bfe8ff"), 9.0, self)
 
 
 func _floor_ahead() -> bool:
@@ -665,7 +681,7 @@ func _blocked(dmg: int) -> void:
 	Som.play("parry", -12.0, 0.1, 0.7)
 	blocked_hits += 1
 	if blocked_hits == 3 or blocked_hits % 12 == 0:
-		game.hud.toast("A couraça de sombra protege o Guardião! Apare (F) o golpe dele, pule a onda do salto ou devolva o orbe.")
+		game.hud.toast(DataS.BOSSES[game.phase_info["boss"]]["tip"])
 	_update_bar()
 	if hp <= 0:
 		_die(0.0, true)

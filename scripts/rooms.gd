@@ -11,8 +11,9 @@ extends RefCounted
 ##   Quebráveis (soltam cura/moedas):  v vaso · a ânfora · x caixa · u urna amaldiçoada
 ##   D  decoração sorteada (sem efeito; o jogo também espalha decoração e vasos sozinho)
 ##   R  altar de relíquia (no treino)
+##   g  gancho (prende e balança: Espaço)     G  gancho que desliza     e  cristal de energia parado no ar
 ##   (  )  curva para a esquerda / direita (começa nesta coluna; sem nenhuma, o jogo sorteia duas por fase)
-##   Fase 0 (treino): 1..9, 0, k placas do Oráculo · d boneco de treino · X saída (anel de luz)
+##   Fase 0 (treino): 1..9, 0, k, h placas do Oráculo · d boneco de treino · X saída (anel de luz)
 ##
 ## EDITAR O CENÁRIO: troque as letras abaixo e aperte Play no Godot. Cada linha de uma sala precisa ter o mesmo tamanho.
 ##
@@ -68,7 +69,7 @@ const MIDDLE := [
 		"..........t...........",
 		"......................",
 		".......c......c.......",
-		".......=======........",
+		"..........==..........",
 		"...b.............b....",
 		"......................",
 		"###....########....###",
@@ -100,7 +101,85 @@ const MIDDLE := [
 		"######################",
 		"######################",
 	],
+	[
+		"......................",
+		"......................",
+		"......................",
+		"....f.................",
+		".........====.........",
+		"...t..............t...",
+		"......................",
+		".b....####..####...w..",
+		"......####..####..O...",
+		"######################",
+		"######################",
+	],
+	[
+		"......................",
+		"......................",
+		"...........f..........",
+		"......................",
+		".....t..........t.....",
+		"......................",
+		"......................",
+		"...b.............b....",
+		"..........H...........",
+		"#####...######...#####",
+		"#####...######...#####",
+	],
+	[
+		"......................",
+		"......................",
+		"......................",
+		"......................",
+		"..........s...........",
+		"....t.............t...",
+		"...===..........===...",
+		".w.......####......b..",
+		".........####...v.....",
+		"######################",
+		"######################",
+	],
 ]
+
+## Quantas salas comuns cada fase tem (1..4) e os DESAFIOS DE GANCHO dela.
+## n = ganchos, gap = colunas entre eles, rows = linha de cada gancho (menor = mais alto), move = índices que deslizam, foe = Obsessor no caminho.
+const MIDDLE_COUNT := [6, 6, 7, 7]
+const HOOK_ROOMS := [
+	[{"n": 3, "gap": 6, "rows": [4]}],
+	[{"n": 3, "gap": 7, "rows": [4, 3, 4]}, {"n": 3, "gap": 6, "rows": [4, 4, 3]}],
+	[{"n": 4, "gap": 6, "rows": [4, 3]}, {"n": 3, "gap": 7, "rows": [4, 3, 4], "move": [1], "foe": true}],
+	[{"n": 4, "gap": 7, "rows": [4, 3], "move": [2]}, {"n": 5, "gap": 7, "rows": [4, 3, 4, 3, 4], "move": [1, 3], "foe": true}],
+]
+const HOOK_LEDGE := 6      # chão firme de cada lado
+const HOOK_EDGE := 4       # colunas entre a beirada e o primeiro/último gancho
+
+
+## Sala de parkour: um abismo largo demais para pular ou planar, com ganchos e cristais de energia marcando o caminho.
+static func hook_room(cfg: Dictionary) -> Array:
+	var n: int = cfg["n"]
+	var gap: int = cfg["gap"]
+	var pit: int = HOOK_EDGE * 2 + gap * (n - 1) + 1
+	var w := HOOK_LEDGE * 2 + pit
+	var rows: Array = []
+	for r in HEIGHT:
+		rows.append("#".repeat(HOOK_LEDGE) + ".".repeat(pit) + "#".repeat(HOOK_LEDGE) if r >= HEIGHT - 2 else ".".repeat(w))
+	rows[4] = _put(_put(rows[4], 2, "t"), w - 3, "t")
+	for i in n:
+		var c: int = HOOK_LEDGE + HOOK_EDGE + gap * i
+		var hr: int = cfg["rows"][i % cfg["rows"].size()]
+		rows[hr] = _put(rows[hr], c, "G" if i in cfg.get("move", []) else "g")
+		if i < n - 1:
+			rows[hr + 1] = _put(rows[hr + 1], c + gap / 2, "e")
+	if cfg.get("foe", false):
+		rows[1] = _put(rows[1], w / 2 + 2, "f")
+	rows[HEIGHT - 3] = _put(rows[HEIGHT - 3], w - 4, "H")
+	return rows
+
+
+static func _put(s: String, c: int, ch: String) -> String:
+	return s.substr(0, c) + ch + s.substr(c + 1)
+
 
 const FINAL := [
 	"..............................",
@@ -117,8 +196,9 @@ const FINAL := [
 ]
 
 
-## Monta a tentativa: início + 4 salas sorteadas (às vezes espelhadas) + arena final.
-static func make_run(rng: RandomNumberGenerator) -> Dictionary:
+## Monta a tentativa: início + salas sorteadas (às vezes espelhadas) com os desafios de gancho no meio + arena final.
+static func make_run(rng: RandomNumberGenerator, phase := 1) -> Dictionary:
+	var lv := clampi(phase, 1, 4) - 1
 	var pool: Array = range(MIDDLE.size())
 	for i in range(pool.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
@@ -126,7 +206,13 @@ static func make_run(rng: RandomNumberGenerator) -> Dictionary:
 		pool[i] = pool[j]
 		pool[j] = tmp
 	var rooms: Array = [START]
-	for i in 4:
+	var count: int = MIDDLE_COUNT[lv]
+	var hooks: Array = HOOK_ROOMS[lv]
+	for i in count:
+		for k in hooks.size():
+			# desafios espalhados por igual entre as salas
+			if i == (k + 1) * count / (hooks.size() + 1):
+				rooms.append(hook_room(hooks[k]))
 		var tpl: Array = MIDDLE[pool[i % pool.size()]]
 		if rng.randf() < 0.5:
 			tpl = _mirror(tpl)
@@ -311,6 +397,19 @@ const TUTORIAL := [
 		"..7..v....O..v..H.",
 		"##################",
 		"##################",
+	],
+	[
+		"..............................",
+		"..............................",
+		"..............................",
+		"..............................",
+		"...t......g.....g.....g....t..",
+		"..............................",
+		"..............................",
+		"..............................",
+		"..h...........................",
+		"######...............#########",
+		"######...............#########",
 	],
 	[
 		"............",

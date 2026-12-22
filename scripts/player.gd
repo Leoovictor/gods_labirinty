@@ -55,6 +55,17 @@ var bolt_cd := 0.0
 var iframes := 0.0
 var hurt_t := 0.0
 var stagger_t := 0.0
+# Gancho: o herói se prende com um laço de luz e balança como pêndulo
+const HOOK_G := 28.0
+const HOOK_LEN := 3.35              # do gancho até os pés
+const HOOK_MAX := 1.15              # ângulo máximo (rad)
+var hook: Node3D = null
+var last_hook: Node3D = null
+var hook_lock := 0.0                # não gruda de novo no gancho que acabou de soltar
+var hook_a := 0.0
+var hook_w := 0.0
+var hook_len := HOOK_LEN
+var hook_rope: MeshInstance3D
 var aegis := 0                     # Bênção de Atena (loja): golpes anulados restantes nesta tentativa
 var dizzy_t := 0.0                 # atordoado por golpe do Guardião: estrelas girando sobre a cabeça
 var dizzy_fx_t := 0.0
@@ -211,6 +222,7 @@ func _physics_process(delta: float) -> void:
 	parry_pose_t -= delta
 	slam_pose_t -= delta
 	since_dash += delta
+	hook_lock -= delta
 
 	var input_x := Input.get_axis("move_left", "move_right")
 	if stagger_t > 0.0:
@@ -255,6 +267,17 @@ func _physics_process(delta: float) -> void:
 	# --- Ânfora de néctar (R): cura metade da vida
 	if Input.is_action_just_pressed("potion"):
 		_drink()
+
+	# --- Gancho: Espaço (ou E) no ar, perto da argola, prende; de novo, solta
+	if hook != null:
+		_swing(delta, input_x)
+		return
+	if not is_on_floor() and coyote_t <= 0.0 and stagger_t <= 0.0 and charge_t <= 0.0 and not slam \
+			and (jump_buf > 0.0 or Input.is_action_just_pressed("interact")):
+		var h = game.nearest_hook(self)
+		if h != null:
+			_grab_hook(h["node"])
+			return
 
 	# --- Especial (carrega acertando e derrotando vilões)
 	if charge_t > 0.0:
@@ -542,6 +565,7 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true, s
 		Fx.flash_light(game.level_root, global_position + Vector3(0, 1.0, 1.0), Color("#9fc4ff"), 6.0, 5.0, 0.3)
 		Fx.damage_number(game.level_root, global_position + Vector3(0, 2.3, 0.6), "BÊNÇÃO DE ATENA!", Color("#cfe0ff"), true)
 		return
+	_drop_hook()
 	game.on_player_hurt()
 	since_hurt = 0.0
 	Som.play("hurt")
@@ -585,6 +609,9 @@ func _pit_fall() -> void:
 	if dead or game.game_over:
 		return
 	velocity = Vector3.ZERO
+	_drop_hook()
+	if "--hooklog" in OS.get_cmdline_user_args():
+		print("CAIU x=%.1f zona=%s volta=%.1f" % [global_position.x, game.in_hook_zone(global_position.x), safe_pos.x])
 	Som.play("fall_pit")
 	if not game.on_pit_fall():
 		dead = true
@@ -635,7 +662,9 @@ func _animate(delta: float) -> void:
 	var k_sp := 1.0 - special_anim_t / SPECIAL_ANIM
 	if dead:
 		return
-		lean = -facing * 1.3
+	elif hook != null:
+		tex = anim_jump[1] if absf(hook_w) > 1.2 else anim_jump[2]
+		lean = hook_a
 	elif lunge_t > 0.0:
 		tex = anim_special[2] if anim_special.size() > 2 else anim_attack[1]
 		sx = 1.15
@@ -820,3 +849,90 @@ func _drink() -> void:
 	Fx.damage_number(game.level_root, global_position + Vector3(0, 2.2, 0.6), "+%d" % amount, Color("#7dffa8"), true)
 	if "--autoplay" in OS.get_cmdline_user_args():
 		print("NECTAR bebido, vida ", hp)
+
+
+# ---------------------------------------------------------------- Ganchos
+
+func _grab_hook(h: Node3D) -> void:
+	hook = h
+	safe_t = 0.0                # o primeiro chão firme depois dos ganchos já vira ponto de volta
+	jump_buf = 0.0
+	attack_step = -1
+	low_attack = false
+	dash_t = 0.0
+	air_dash_used = false
+	air_dashes = 0
+	double_used = false
+	gliding = false
+	var to := global_position - h.position
+	hook_len = clampf(to.length(), 2.2, 4.8)
+	hook_a = clampf(atan2(to.x, -to.y), -HOOK_MAX, HOOK_MAX)
+	# aproveita o embalo do pulo; no mínimo um empurrão para a frente
+	hook_w = clampf((velocity.x * cos(hook_a) + velocity.y * sin(hook_a)) / hook_len, -3.2, 3.2)
+	if absf(hook_w) < 1.2:
+		hook_w = facing * 1.2
+	Som.play("bolt", -8.0, 0.05, 1.5)
+	Fx.burst(game.level_root, h.position + Vector3(0, 0, 0.2), fx_color, 16, 3.5, 0.35)
+	if hook_rope == null:
+		hook_rope = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.07, 1.0, 0.03)
+		hook_rope.mesh = bm
+		hook_rope.material_override = Fx.glow_mat(fx_color.lightened(0.3), 3.0)
+		hook_rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		game.level_root.add_child(hook_rope)
+	hook_rope.visible = true
+	if "--hooklog" in OS.get_cmdline_user_args():
+		print("GANCHO prendeu x=%.1f frame=%d" % [h.position.x, Engine.get_frames_drawn()])
+
+
+func _swing(delta: float, input_x: float) -> void:
+	hook_len = move_toward(hook_len, HOOK_LEN, 5.0 * delta)
+	hook_w += (-HOOK_G / hook_len * sin(hook_a) + input_x * 5.0) * delta
+	hook_w = clampf(hook_w * (1.0 - 0.25 * delta), -3.4, 3.4)
+	hook_a += hook_w * delta
+	if absf(hook_a) > HOOK_MAX:
+		hook_a = signf(hook_a) * HOOK_MAX
+		hook_w = 0.0
+	if absf(hook_w) > 0.6:
+		facing = 1 if hook_w > 0.0 else -1
+	var goal := hook.position + Vector3(sin(hook_a), -cos(hook_a), 0.0) * hook_len
+	velocity = (goal - global_position) / delta
+	velocity = velocity.limit_length(30.0)
+	velocity.z = 0.0
+	move_and_slide()
+	position.z = 0.0
+	if is_on_wall():
+		var to := global_position - hook.position
+		hook_a = clampf(atan2(to.x, -to.y), -HOOK_MAX, HOOK_MAX)
+		hook_w *= -0.4
+	var hand := global_position + Vector3(-sin(hook_a), cos(hook_a), 0.0) * 1.5
+	var rope := hook.position - hand
+	hook_rope.position = (hand + hook.position) * 0.5 + Vector3(0, 0, 0.1)
+	hook_rope.rotation.z = atan2(-rope.x, rope.y)
+	hook_rope.scale.y = maxf(0.05, rope.length())
+	if Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("interact"):
+		var dir := signf(input_x) if absf(input_x) > 0.1 else signf(hook_w)
+		var tang := hook_w * hook_len
+		velocity = Vector3(dir * clampf(tang * cos(hook_a) * dir, run_speed * 1.1, 10.5), 14.0 + minf(2.0, maxf(0.0, tang * sin(hook_a)) * 0.35), 0.0)
+		facing = 1 if dir > 0.0 else -1
+		jump_buf = 0.0
+		Som.play("jump", -4.0, 0.06, 1.15)
+		squash = Vector2(-0.2, 0.25)
+		_drop_hook()
+	elif Input.is_action_just_pressed("move_down") or is_on_floor():
+		velocity = Vector3.ZERO
+		_drop_hook()
+	_animate(delta)
+
+
+func _drop_hook() -> void:
+	if hook == null:
+		return
+	if "--hooklog" in OS.get_cmdline_user_args():
+		print("GANCHO soltou a=%.2f w=%.2f v=%s pos=%s" % [hook_a, hook_w, velocity, global_position])
+	last_hook = hook
+	hook_lock = 0.6
+	hook = null
+	if hook_rope != null:
+		hook_rope.visible = false

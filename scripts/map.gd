@@ -260,7 +260,7 @@ func _arrival_news() -> void:
 		_toast("Comece pelo treino: aperte Enter. Ou siga pela estrada (→).")
 	elif state.map_node == 0 and state.rescued.is_empty():
 		_toast("Treino concluído! Siga pela estrada (→) até a Fase 1.")
-	elif state.map_node > 0 and state.phase_done(state.map_node):
+	elif state.map_node > 0 and state.map_node < Data.PHASES.size() and state.phase_done(state.map_node):
 		var nxt: int = state.map_node + 1
 		_banner("NOVA FASE LIBERADA")
 		var hero_msg := ""

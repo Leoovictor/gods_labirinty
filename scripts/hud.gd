@@ -501,7 +501,7 @@ func _process(delta: float) -> void:
 	run_label.text = "Fase %d · %s · Tentativa %d" % [st.phase, game.phase_info["name"], st.run_count]
 
 	var b = game.boss
-	(boss_box.get_child(0) as Label).text = "Guardião da Sombra · %s" % game.phase_info["name"]
+	(boss_box.get_child(0) as Label).text = "%s · %s" % [b.display_name(), b.info["title"]] if b != null and is_instance_valid(b) else ""
 	boss_box.visible = game.boss_visible and b != null and is_instance_valid(b) and not b.dead
 	if boss_box.visible:
 		_set_bar(boss_bar, float(b.hp) / float(b.max_hp), delta)

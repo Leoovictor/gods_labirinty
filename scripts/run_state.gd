@@ -6,7 +6,18 @@ const Data = preload("res://scripts/data.gd")
 const MAX_LIVES := 3
 ## Os testes automáticos (--autoplay) usam outro arquivo para não mexer no save de quem joga.
 ## Qualquer flag de teste (--autoplay, --map, --shoptest...) usa o save de teste: o jogo de verdade nunca é tocado.
-var SAVE_PATH := "user://save_test.json" if not OS.get_cmdline_user_args().is_empty() else "user://save.json"
+## --save=<nome> dá um save próprio a cada teste, para rodar vários ao mesmo tempo.
+var SAVE_PATH := _save_path()
+
+
+static func _save_path() -> String:
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a.begins_with("--save="):
+			return "user://save_test_%s.json" % a.substr(7).validate_filename()
+	return "user://save_test.json" if not args.is_empty() else "user://save.json"
+
+
 
 # Progresso (salvo)
 var energia := 0                   # energia divina (moeda da loja do Oráculo)

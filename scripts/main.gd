@@ -9,6 +9,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Art = preload("res://scripts/art.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const EnemyScript = preload("res://scripts/enemy.gd")
+const BossScript = preload("res://scripts/boss.gd")
 const Rooms = preload("res://scripts/rooms.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const Data = preload("res://scripts/data.gd")
@@ -107,9 +108,6 @@ func _ready() -> void:
 	_place_decor()
 	if not tutorial:
 		_make_gate()
-	if boss != null:
-		boss.max_hp = int(boss.max_hp * float(phase_info["boss_hp"]))
-		boss.hp = boss.max_hp
 	hud = HudScript.new()
 	add_child(hud)
 	hud.setup(self)
@@ -279,7 +277,7 @@ func _floor_below(c: int, r: int) -> float:
 
 
 func _build_level() -> void:
-	var run: Dictionary = Rooms.make_tutorial() if tutorial else Rooms.make_run(rng)
+	var run: Dictionary = Rooms.make_tutorial() if tutorial else Rooms.make_run(rng, state.phase)
 	grid = run["grid"]
 	final_col = run["final_col"]
 	W = String(grid[0]).length()
@@ -335,6 +333,10 @@ func _build_level() -> void:
 					_spawn_enemy("portal", Vector3(pos.x, _floor_below(c, r), 0.0))
 				"H":
 					_make_pickup(pos + Vector3(0, -0.1, 0))
+				"g", "G":
+					_make_hook(pos, ch == "G")
+				"e":
+					_make_crystal(pos)
 				"t":
 					_make_torch(Vector3(pos.x, pos.y, -1.9))
 				"c":
@@ -360,7 +362,7 @@ func _build_level() -> void:
 					var rid: String = Data.PHASE_RELICS[0][0]
 					if not rid in state.relics:
 						_make_altar(pos - Vector3(0, 0.5, 0), rid)
-				"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "k":
+				"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "k", "h":
 					_make_sign(pos - Vector3(0, 0.5, 0), ch)
 
 	# Paredes externas altas (para nada sair do labirinto por cima).
@@ -578,7 +580,9 @@ func _build_foreground() -> void:
 
 
 func _spawn_enemy(kind: String, pos: Vector3):
-	var e = EnemyScript.new()
+	var e = BossScript.new() if kind == "boss" else EnemyScript.new()
+	if kind == "boss":
+		e.bid = phase_info["boss"]
 	add_child(e)
 	e.setup(self, kind, pos)
 	enemies.append(e)
@@ -597,6 +601,7 @@ func _process(delta: float) -> void:
 	_update_altars()
 	_update_drops(delta)
 	_update_energy(delta)
+	_update_hooks()
 	if can_interact() and Input.is_action_just_pressed("interact"):
 		_talk_to_god()
 	if tutorial:
@@ -644,7 +649,8 @@ func _process(delta: float) -> void:
 		Som.play("boss_roar")
 		if boss != null and is_instance_valid(boss):
 			boss.aggro = true
-		hud.banner("GUARDIÃO DA SOMBRA", "Derrote-o para libertar %s" % Data.NAMES[god_id])
+		var bi: Dictionary = Data.BOSSES[phase_info["boss"]]
+		hud.banner(String(bi["name"]).to_upper(), "%s · Vença para libertar %s" % [bi["title"], Data.NAMES[god_id]])
 		hud.say_lines(_lines(Data.GODS[god_id]["plea"]))
 
 
@@ -776,6 +782,15 @@ func on_pit_fall() -> bool:
 	if tutorial:
 		hud.toast("Caiu! No treino você não perde vidas.")
 		return true
+	if in_hook_zone(player.global_position.x, 2.0) or in_hook_zone(player.safe_pos.x, 5.0):
+		# desafio dos ganchos: errar custa saúde, não uma vida inteira
+		var cost := int(player.max_hp * 0.2)
+		if player.hp > cost:
+			player.hp -= cost
+			Som.play("hurt")
+			hud.toast("Caiu! Espaço perto do gancho prende; Espaço de novo solta.")
+			return true
+		player.hp = player.max_hp      # sem saúde: aí sim custa uma vida
 	var alive: bool = state.lose_life()
 	if alive:
 		Som.play("life_lost")
@@ -1187,9 +1202,7 @@ func _update_enemy_shots(delta: float) -> void:
 					var ec: Vector2 = e.center()
 					if absf(ec.x - n.position.x) < e.half.x + 0.3 and absf(ec.y - n.position.y) < e.half.y + 0.3:
 						if e.kind == "boss" and not e.dead:
-							e.dazed_t = maxf(e.dazed_t, 1.6)      # o próprio orbe abre a couraça
-							e.stun = maxf(e.stun, 1.2)
-							e._stunned_fx("ATORDOADO!")
+							e.orb_returned()      # o próprio orbe abre a couraça
 						e.take_hit(int(sh["dmg"]) * 2, signf(v.x), true, true)
 						if "--autoplay" in OS.get_cmdline_user_args():
 							print("TIRO DEVOLVIDO ACERTOU %s" % e.kind)
@@ -1399,8 +1412,8 @@ func _place_altars() -> void:
 	var fracs := [0.4, 0.72]
 	for i in todo.size():
 		var target := int(final_col * fracs[i % 2])
-		for off in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]:
-			var c: int = target + off
+		for k in 80:
+			var c: int = target + (k + 1) / 2 * (1 if k % 2 == 1 else -1)
 			var spot := _standable(c)
 			if spot >= 0:
 				_make_altar(Vector3(c + 0.5, H - spot - 1, 0.0), todo[i])
@@ -1584,7 +1597,7 @@ func spawn_drop(kind: String, at: Vector3) -> void:
 	var root := Node3D.new()
 	root.position = at
 	level_root.add_child(root)
-	var spr := Art.sprite(Art.tex(art), 0.8 if kind == "heal_small" else 1.0, false)
+	var spr := Art.sprite(Art.tex(art), 0.8 if kind == "heal_small" else (0.6 if kind == "coins" else 1.0), false)
 	spr.position.y = 0.0
 	root.add_child(spr)
 	if true:
@@ -1699,6 +1712,113 @@ func _update_energy(delta: float) -> void:
 		o["vel"] = v
 		n.position += v * delta
 		n.scale = Vector3.ONE * (1.0 + 0.15 * sin(float(o["t"]) * 20.0))
+
+
+# ================================================================ Ganchos (parkour sobre o abismo)
+
+const HOOK_RANGE := 3.7
+var hooks: Array = []          # {"node", "ring", "mat", "x0", "move", "phase"}
+var hook_zones: Array = []     # Vector2(x inicial, x final) de cada abismo com ganchos
+var hook_hint_shown := false
+
+
+## Argola de bronze presa a uma corrente que vem do teto; acende quando dá para se prender.
+func _make_hook(pos: Vector3, moving: bool) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	level_root.add_child(root)
+	var chain := MeshInstance3D.new()
+	chain.mesh = _cyl(0.05, 9.0)
+	chain.material_override = mat_bronze
+	chain.position = Vector3(0, 4.9, 0)
+	root.add_child(chain)
+	for i in 14:
+		var lk := MeshInstance3D.new()
+		var t := TorusMesh.new()
+		t.inner_radius = 0.07
+		t.outer_radius = 0.15
+		t.rings = 10
+		t.ring_segments = 6
+		lk.mesh = t
+		lk.material_override = mat_bronze
+		lk.position = Vector3(0, 0.55 + i * 0.3, 0)
+		lk.rotation = Vector3(PI * 0.5, (PI * 0.5) * (i % 2), 0)
+		root.add_child(lk)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.24
+	tm.outer_radius = 0.42
+	ring.mesh = tm
+	ring.rotation.x = PI * 0.5
+	ring.material_override = mat_bronze
+	root.add_child(ring)
+	var core := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.75, 0.75)
+	core.mesh = q
+	var mat := Fx.glow_mat(Color("#b89cff") if moving else Color("#44e6de"), 1.2, true)
+	core.material_override = mat
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	var l := OmniLight3D.new()
+	l.light_color = Color("#b89cff") if moving else Color("#44e6de")
+	l.light_energy = 1.3
+	l.omni_range = 3.5
+	l.position.z = 0.8
+	root.add_child(l)
+	hooks.append({"node": root, "core": core, "mat": mat, "x0": pos.x, "move": moving, "phase": pos.x})
+	# junta ganchos vizinhos numa zona só
+	for i in hook_zones.size():
+		if absf(hook_zones[i].y - pos.x) < 10.0 or absf(hook_zones[i].x - pos.x) < 10.0 or (pos.x > hook_zones[i].x and pos.x < hook_zones[i].y):
+			hook_zones[i] = Vector2(minf(hook_zones[i].x, pos.x - 4.5), maxf(hook_zones[i].y, pos.x + 4.5))
+			return
+	hook_zones.append(Vector2(pos.x - 4.5, pos.x + 4.5))
+
+
+func in_hook_zone(x: float, margin := 0.0) -> bool:
+	for z in hook_zones:
+		if x > z.x - margin and x < z.y + margin:
+			return true
+	return false
+
+
+func _update_hooks() -> void:
+	if player == null or hooks.is_empty():
+		return
+	var best = nearest_hook(player) if not player.is_on_floor() else null
+	for h in hooks:
+		var n: Node3D = h["node"]
+		if h["move"]:
+			n.position.x = float(h["x0"]) + sin(time * 1.3 + float(h["phase"])) * 1.1
+		var on: bool = best != null and best["node"] == n
+		(h["mat"] as ShaderMaterial).set_shader_parameter("energy", 4.5 + sin(time * 14.0) if on else 1.2)
+		(h["core"] as Node3D).scale = Vector3.ONE * (1.5 if on else 1.0)
+	if not hook_hint_shown and not tutorial and in_hook_zone(player.global_position.x, 4.0):
+		hook_hint_shown = true
+		hud.toast("Ganchos! Pule e aperte Espaço perto deles para prender; Espaço de novo para soltar.")
+
+
+## Gancho que o herói alcança agora (acima dele, de preferência à frente), ou null.
+func nearest_hook(p):
+	var chest: Vector3 = p.global_position + Vector3(0, 1.0, 0)
+	var best = null
+	var best_score := 999.0
+	for h in hooks:
+		var to: Vector3 = (h["node"] as Node3D).position - chest
+		if to.length() > HOOK_RANGE or to.y < -0.2 or (p.last_hook == h["node"] and p.hook_lock > 0.0):
+			continue
+		var score := to.length() - (1.5 if to.x * p.facing > 0.0 else 0.0)
+		if score < best_score:
+			best_score = score
+			best = h
+	return best
+
+
+## Cristal de energia parado no ar, marcando o caminho entre os ganchos.
+func _make_crystal(pos: Vector3) -> void:
+	spawn_drop("coins", pos)
+	drops[-1]["rest"] = true
+	drops[-1]["vel"] = Vector3.ZERO
 
 
 # ================================================================ Decoração do cenário
@@ -2047,6 +2167,17 @@ func _place_curves() -> void:
 	var first_dir := 1.0 if rng.randf() < 0.5 else -1.0
 	for i in 2:
 		var at: float = final_col * (0.22 + 0.36 * i) + rng.randf_range(-4.0, 4.0)
+		# a câmera não gira em cima dos ganchos: a mira do pulo precisa ficar estável
+		for k in 60:
+			var clear := true
+			for z in hook_zones:
+				if at < z.y + 2.0 and at + CURVE_LEN > z.x - 2.0:
+					clear = false
+			if clear:
+				break
+			at += 1.0
+		if at + CURVE_LEN > final_col - 2:
+			continue
 		curves.append({"c0": at, "len": CURVE_LEN, "dir": first_dir * (1.0 if i == 0 else -1.0)})
 
 

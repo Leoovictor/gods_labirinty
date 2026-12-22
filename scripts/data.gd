@@ -11,17 +11,17 @@ extends RefCounted
 
 ## Capítulo 1 · Terra Brasilis. "gift" = presente ao libertar o deus (run_state.gd).
 const CHAPTER1_PHASES := [
-	{"name": "Mata dos Ecos", "god": "curupira", "boss_hp": 1.0, "torch": "#ff8a3d", "gift": "hp"},
-	{"name": "Rio Encantado", "god": "iara", "boss_hp": 1.3, "torch": "#5ff0d8", "gift": "special"},
-	{"name": "Clareira da Lua", "god": "jaci", "boss_hp": 1.6, "torch": "#d8d0ff", "gift": "bolt"},
-	{"name": "Morada do Trovão", "god": "tupa", "boss_hp": 2.0, "torch": "#ffe36b", "gift": ""},
+	{"name": "Mata dos Ecos", "god": "curupira", "boss": "jarl", "torch": "#ff8a3d", "gift": "hp"},
+	{"name": "Rio Encantado", "god": "iara", "boss": "volva", "torch": "#5ff0d8", "gift": "special"},
+	{"name": "Clareira da Lua", "god": "jaci", "boss": "hati", "torch": "#d8d0ff", "gift": "bolt"},
+	{"name": "Morada do Trovão", "god": "tupa", "boss": "thrym", "torch": "#ffe36b", "gift": ""},
 ]
 ## Capítulo 3 · Terra dos Orixás (as primeiras fases feitas; a última abre o caminho do Olimpo).
 const CHAPTER3_PHASES := [
-	{"name": "Labirinto de Pedra", "god": "xango", "boss_hp": 1.0, "torch": "#ff9a4a", "gift": "bolt"},
-	{"name": "Forja de Ferro", "god": "ogum", "boss_hp": 1.3, "torch": "#ff6a2a", "gift": "hp"},
-	{"name": "Planície dos Ventos", "god": "iansa", "boss_hp": 1.6, "torch": "#8fd8ff", "gift": "special"},
-	{"name": "Templo da Paz", "god": "oxala", "boss_hp": 2.0, "torch": "#fff1c8", "gift": ""},
+	{"name": "Labirinto de Pedra", "god": "xango", "boss": "jarl", "torch": "#ff9a4a", "gift": "bolt"},
+	{"name": "Forja de Ferro", "god": "ogum", "boss": "volva", "torch": "#ff6a2a", "gift": "hp"},
+	{"name": "Planície dos Ventos", "god": "iansa", "boss": "hati", "torch": "#8fd8ff", "gift": "special"},
+	{"name": "Templo da Paz", "god": "oxala", "boss": "thrym", "torch": "#fff1c8", "gift": ""},
 ]
 ## Capítulo em jogo: --chapter=3 joga as fases dos Orixás (teste); o normal é o capítulo 1.
 static var CURRENT_CHAPTER: int = 3 if "--chapter=3" in OS.get_cmdline_user_args() else 1
@@ -29,8 +29,28 @@ static var PHASES: Array = CHAPTER3_PHASES if CURRENT_CHAPTER == 3 else CHAPTER1
 static var HERO_ORDER: Array = ["zeus", "xango", "ogum", "iansa", "oxala"] if CURRENT_CHAPTER == 3 \
 	else ["zeus", "curupira", "iara", "jaci", "tupa"]
 
+## CHEFES (scripts/boss.gd): um por fase, cada vez mais difícil. "tip" aparece quando os golpes batem na couraça.
+const BOSSES := {
+	"jarl": {"name": "Jarl Draugr", "title": "O senhor dos mortos do gelo", "hp": 320, "damage": 18, "contact": 9,
+		"half": Vector2(0.8, 1.5), "fps": 6.0, "color": "#b89cff",
+		"tip": "A couraça de sombra protege o Jarl! Apare (F) a espada, pule a onda do salto ou devolva o orbe."},
+	"volva": {"name": "Völva do Gelo", "title": "A vidente que congelou o rio", "hp": 460, "damage": 18, "contact": 10,
+		"half": Vector2(0.6, 1.45), "fps": 6.0, "color": "#7fe8ff",
+		"tip": "Devolva o orbe (F ou J) para derrubar a Völva, ou sobreviva à chuva de gelo: depois dela, ela fica exausta."},
+	"hati": {"name": "Hati", "title": "O lobo que caça a lua", "hp": 600, "damage": 22, "contact": 12,
+		"half": Vector2(1.45, 1.05), "fps": 11.0, "color": "#cfd8ff",
+		"tip": "Pule ou atravesse a investida com o dash: Hati bate na parede e fica tonto. Aparar (F) a mordida também funciona."},
+	"thrym": {"name": "Thrym", "title": "O gigante que roubou o trovão", "hp": 800, "damage": 26, "contact": 14,
+		"half": Vector2(1.2, 2.0), "fps": 5.0, "color": "#ffe36b",
+		"tip": "Pule as ondas da pancada: o martelo fica preso no chão. Ou apare (F) o golpe; furioso, ele dá dois seguidos."},
+}
+## Vilões comuns ficam mais fortes a cada fase (1..4): vida, dano e ondas dos portais.
+const FOE_HP := [1.0, 1.15, 1.3, 1.5]
+const FOE_DAMAGE := [1.0, 1.1, 1.25, 1.4]
+const PORTAL_WAVES := [3, 3, 4, 4]
+
 ## FASE 0 · treino na Encruzilhada da Chegada (sem deus preso). Placas 1..8: [texto da placa, fala do Oráculo].
-const TUTORIAL_PHASE := {"name": "Treino na Encruzilhada", "god": "", "boss_hp": 1.0, "torch": "#ffb86b"}
+const TUTORIAL_PHASE := {"name": "Treino na Encruzilhada", "god": "", "torch": "#ffb86b"}
 const TUTORIAL_SIGNS := {
 	"1": ["A / D  ou  ← / →   andar", "Daqui do templo eu guio seus passos, Zeus. Primeiro, ande: A e D, ou as setas."],
 	"2": ["Espaço   pular  ·  segure para ir mais alto", "Um degrau. Aperte Espaço para pular; segure o botão para pular mais alto."],
@@ -42,6 +62,7 @@ const TUTORIAL_SIGNS := {
 	"k": ["S ou ↓   abaixar  ·  abaixado + J   rasteira", "Segure S ou ↓ para abaixar: tiros e golpes altos passam por cima. Abaixado, J dá uma rasteira."],
 	"9": ["F   aparar (parry): aperte quando o golpe chegar", "Este feiticeiro atira fogo. Aperte F no instante em que o tiro chegar: você apara e devolve o golpe! Aparar também atordoa quem ataca de perto."],
 	"0": ["Relíquias liberam novos ataques  ·  B no mapa", "Um altar! Relíquias dos deuses estão espalhadas pelas fases. Cada uma libera um novo tipo de ataque. Você leva até três: troque no mapa, com B. Esta é a Queda do Martelo: pule, segure ↓ e ataque."],
+	"h": ["Espaço no ar, perto do gancho: prender  ·  Espaço de novo: soltar", "Um abismo largo demais até para você. Pule e, perto do gancho, aperte Espaço de novo: um laço de luz te prende. Balance com A e D e solte com Espaço quando estiver indo para a frente."],
 	"8": ["E   falar  ·  Esc   pausa", "Nos labirintos, um deus estará preso no fim. Derrote o Guardião e aperte E para falar com ele. Agora entre no anel de luz."],
 }
 const TUTORIAL_END := [
