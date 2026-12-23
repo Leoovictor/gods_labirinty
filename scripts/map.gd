@@ -161,7 +161,7 @@ func _refresh() -> void:
 	if n < 0:
 		var nxt := next_phase()
 		info_title.text = "Capítulo %d" % Data.CURRENT_CHAPTER
-		info_god.text = "Todos os deuses daqui estão livres. Explore à vontade." if nxt < 0 else ("A seta dourada aponta o caminho: %s." % ("o treino do Oráculo" if nxt == 0 else "Fase %d, %s" % [nxt, Data.PHASES[nxt - 1]["name"]]))
+		info_god.text = "Todos os deuses daqui estão livres. Explore à vontade." if nxt < 0 else ("Siga as pedras douradas até o ponto %d: %s." % [nxt, "o treino do Oráculo" if nxt == 0 else Data.PHASES[nxt - 1]["name"]])
 		info_hint.text = walk_hint
 	elif n == 5:
 		info_title.text = "Tenda do Oráculo"
@@ -192,7 +192,7 @@ func _arrival_news() -> void:
 	elif state.map_node == 0 and not state.tutorial_done:
 		_toast("Comece pelo treino: aperte E. Ou ande por onde quiser.")
 	elif state.map_node == 0 and state.rescued.is_empty():
-		_toast("Treino concluído! Siga a seta dourada até a Fase 1.")
+		_toast("Treino concluído! Siga as pedras douradas até o ponto 1.")
 	elif state.map_node > 0 and state.map_node < Data.PHASES.size() and state.phase_done(state.map_node):
 		var nxt: int = state.map_node + 1
 		_banner("NOVA FASE LIBERADA")

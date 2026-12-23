@@ -117,7 +117,7 @@ arte do ChatGPT em `art_src/armas/`.
 - **Esquinas em L** (`scripts/fold.gd`): a física continua reta, o visual dobra 90° em volta do prédio e a câmera acompanha.
 - **Rampas, escadas, passarelas, portas, selos e redomas** (`scripts/parts.gd`): cada uma é uma letra em `rooms.gd`.
 - **Selos:** a barreira só abre quando os vilões da sala caem, então não dá para cruzar a fase só no dash.
-- **Mapa livre** (`scripts/map_world.gd`): ande por onde quiser; a máscara `<mapa>_walk.png` diz onde é chão
+- **Mapa livre** (`scripts/map_world.gd`): pontos numerados (`ow_ponto_*`) marcam as fases e uma trilha de pedras douradas leva à próxima; ande por onde quiser; a máscara `<mapa>_walk.png` diz onde é chão
   (`art_src/mapa/cut_mapa.py`).
 - Testes: `-- --autoplay --level --phase=N --seed=N` com `--navtest` (toda sala tem saída?) ou `--rush` (só dash).
 

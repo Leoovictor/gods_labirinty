@@ -34,4 +34,16 @@ SHEETS = [
         "cell the same size, whole body inside the cell, same scale and same foot line in every cell. Row 1: walking toward the viewer "
         "(front view), 4 frames of a smooth loop. Row 2: walking away from the viewer (seen from behind), 4 frames. Row 3: walking to "
         "the RIGHT (side view), 4 frames. ") + BG),
+    dict(name="pontos", aspect="4:3", ref="objetos.png", prompt=STYLE + (
+        "The attached image is the object sheet of the same game: match its pixel size, outline and night palette. New sprite sheet of "
+        "LEVEL POINTS that lie flat on the ground of an overworld map, seen in the same high three-quarter top-down view, so every "
+        "round one is a wide ellipse about 1.7 times wider than tall with a short visible stone edge below. Strict grid of 2 rows and 3 "
+        "columns with wide empty gaps, one object per cell, centred. All discs have exactly the same size and shape and a large "
+        "smooth EMPTY round centre where a number will be written later. "
+        "Row 1: 1) LOCKED level: dull grey-violet cracked stone disc, dark empty centre, small thorns on the rim. 2) OPEN level: "
+        "bright polished gold greek-key rim, luminous turquoise glowing centre. 3) COMPLETED level: gold rim with a "
+        "laurel wreath around it, deep indigo centre. "
+        "Row 2: 1) small round stepping stone of pale GOLD, tiny flat ellipse, glowing. 2) small round stepping stone of dull "
+        "grey-violet stone, tiny flat ellipse. 3) big bold golden map arrow pointing straight DOWN with a turquoise gem, upright, "
+        "facing the viewer. ") + BG),
 ]
