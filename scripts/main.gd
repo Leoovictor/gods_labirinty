@@ -76,6 +76,8 @@ var energy_orbs: Array = []   # orbes de energia voando até o herói
 var gate: Node3D               # portão da arena do Guardião (fecha atrás do herói)
 var gate_body: StaticBody3D
 var gate_closed := false
+var cut_shot := {}             # enquadramento de cena (mesmas chaves de arena.shot())
+var abducting := false         # o tentáculo vai puxar o herói para a fase 3D (deep.gd)
 var curves: Array = []         # trechos de curva: {"c0", "len", "dir"}; a câmera gira e o fundo dobra
 var cam_yaw := 0.0
 var cam_dist := 14.0            # --vertical afasta a câmera para caber mais cenário na tela em pé         # gotas de cura e moedas soltas por vasos e vilões
@@ -636,6 +638,8 @@ func _process(delta: float) -> void:
 	var look_ahead := float(player.facing) * 1.4
 	# na arena do chefe quem dirige a câmera é arena.gd (cena de chegada e enquadramento da luta)
 	var sh: Dictionary = arena.shot() if arena != null else {}
+	if not cut_shot.is_empty():
+		sh = cut_shot
 	if sh.is_empty():
 		cam_focus.x = lerpf(cam_focus.x, p.x + look_ahead, 1.0 - exp(-4.0 * delta))
 		cam_focus.y = lerpf(cam_focus.y, maxf(p.y, 2.0) + 2.1, 1.0 - exp(-3.0 * delta))
@@ -953,6 +957,8 @@ func _open_cage() -> void:
 	jump.tween_property(god_pivot, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	spawn_energy(god_pivot.global_position + Vector3(0, 1.0, 0.3), 30)
 	state.rescue(god_id)
+	# fim da Mata dos Ecos: em vez da conversa, um braço da sombra puxa o herói para as Raízes do Mundo
+	abducting = state.phase == 1 and Data.CURRENT_CHAPTER == 1
 	var name: String = Data.NAMES[god_id]
 	hud.banner("%s LIBERTADO!" % name.to_upper(), "Presente: %s · +30 de energia" % Data.GODS[god_id]["gift"])
 	# Bônus de fim de fase: fase concluída + rapidez + vidas que sobraram.
@@ -965,7 +971,106 @@ func _open_cage() -> void:
 	hud.show_results({"score": score, "clear": Data.SCORE_CLEAR, "time": time_bonus, "secs": int(phase_time),
 		"lives": life_bonus, "combo": best_combo, "parries": parries, "record": record, "best": state.best_score(state.phase)})
 	await get_tree().create_timer(1.2).timeout
+	if abducting:
+		_abduct()
+		return
 	hud.toast("Aproxime-se e aperte E para falar com %s" % name)
+
+
+## Um portal se abre atrás do herói, um tentáculo 3D sai dele, se enrola no herói e o arrasta para dentro.
+func _abduct() -> void:
+	await get_tree().create_timer(2.6).timeout
+	if game_over or leaving or player == null or player.dead:
+		return
+	leaving = true
+	var fy: float = arena.floor_y if arena != null else player.global_position.y
+	var side := 1.0 if player.global_position.x < final_col + 16.0 else -1.0
+	var frames := Art.frames("portal_idle", 8)
+	var pp := Vector3(player.global_position.x + side * 5.0, fy, -0.7)
+	var por := Art.sprite(frames[0], 1.35, false)
+	por.modulate = Color(1.5, 1.1, 1.7)
+	var holder := Node3D.new()
+	holder.position = pp
+	level_root.add_child(holder)
+	holder.add_child(por)
+	holder.scale = Vector3(0.05, 0.05, 1.0)
+	holder.create_tween().tween_property(holder, "scale", Vector3.ONE, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color("#9a6bff")
+	glow.light_energy = 5.0
+	glow.omni_range = 9.0
+	glow.position = Vector3(0, 2.0, 1.2)
+	holder.add_child(glow)
+	Som.music("", 0.6)
+	Som.play("portal_open")
+	quake(0.7, 1.1)
+	hud.say_lines(_lines([["curupira", "Cuidado! Atrás de você!"]]))
+	var arm = load("res://scripts/tentacle3d.gd").new()
+	arm.thick = 0.42
+	arm.tip = 0.42
+	hud.cinema(true)
+	cut_shot = {"x": (pp.x + player.global_position.x) * 0.5, "y": fy + 1.9, "dist": 10.5, "yaw": side * 0.12, "rate": 3.0}
+	arm.visible = false
+	level_root.add_child(arm)
+	var mouth := pp + Vector3(0, 2.0, 0.1)
+	var t := 0.0
+	var held := false
+	var start := Vector3.ZERO
+	while t < 3.05:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		if get_tree().paused:
+			continue
+		t += get_process_delta_time()
+		por.texture = frames[int(time * 10.0) % 8]
+		if t < 0.7:
+			continue
+		if t > 1.3 and not held:
+			held = true
+			player.set_physics_process(false)
+			player.velocity = Vector3.ZERO
+			start = player.global_position
+			if not player.anim_hurt.is_empty():
+				player.sprite.texture = player.anim_hurt[0]
+			Som.play("hurt")
+			Som.play("hit_heavy", -3.0)
+			shake = maxf(shake, 0.8)
+			Fx.burst(level_root, start + Vector3(0, 0.8, 0.3), Color("#b89cff"), 40, 5.0, 0.6)
+		var lift := smoothstep(1.35, 1.85, t) * 1.5
+		var pull := pow(clampf((t - 2.35) / 0.6, 0.0, 1.0), 2.2)
+		if held:
+			player.global_position = (start + Vector3(sin(time * 26.0) * 0.05, lift, 0.0)).lerp(mouth - Vector3(0, 0.6, 0), pull)
+			player.pivot.scale = Vector3.ONE * lerpf(1.0, 0.12, pull * pull)
+			player.pivot.rotation.z = sin(time * 9.0) * 0.12 - side * pull * 0.9
+		var c: Vector3 = player.global_position + Vector3(0, 0.75, 0)
+		var out := smoothstep(0.7, 1.3, t)
+		var ctrl: Array = [mouth + Vector3(side * 0.6, 0, -0.5), mouth]
+		var arch := 1.7 * (1.0 - pull) * (1.0 + 0.15 * sin(time * 5.0))
+		var tip: Vector3 = mouth.lerp(c + Vector3(side * 0.7, -0.1, 0.0), out)
+		ctrl.append(mouth.lerp(tip, 0.4) + Vector3(0, arch * out, 0.3))
+		ctrl.append(mouth.lerp(tip, 0.75) + Vector3(0, arch * 0.6 * out, 0.4))
+		ctrl.append(tip)
+		# a ponta se enrola no herói
+		var wrap := smoothstep(1.2, 1.45, t) * (1.0 - pull * 0.8)
+		for i in 5:
+			var a := (0.0 if side > 0.0 else PI) + side * (i + 1) * 1.35
+			ctrl.append(tip.lerp(c + Vector3(cos(a) * 0.62, -0.12 - i * 0.09, sin(a) * 0.55), wrap) + Vector3(-side * 0.12 * i, 0.12 * i, 0.0) * (1.0 - wrap))
+		arm.visible = true
+		arm.bend(ctrl, Vector3(0, -1, 0.3))
+	player.visible = false
+	arm.visible = false
+	Som.play("portal_close")
+	Fx.flash_light(level_root, mouth + Vector3(0, 0, 1.0), Color("#c9a8ff"), 9.0, 12.0, 0.6)
+	Fx.burst(level_root, mouth, Color("#b06bff"), 80, 8.0, 0.8)
+	shake = 1.0
+	var shut := holder.create_tween()
+	shut.tween_property(holder, "scale", Vector3(0.02, 1.4, 1.0), 0.3)
+	shut.tween_callback(holder.queue_free)
+	await get_tree().create_timer(0.6).timeout
+	state.pending_deep = {"god": god_id}
+	state.run_count = 0
+	Ui.fade_to(self, "res://deep.tscn")
 
 
 # ================================================================ Fase 0 (treino)
@@ -1042,7 +1147,7 @@ func _update_tutorial() -> void:
 
 ## Pode falar com o deus libertado? (perto da prisão aberta)
 func can_interact() -> bool:
-	if not rescued or leaving or player == null or player.dead or god_pivot == null:
+	if not rescued or abducting or leaving or player == null or player.dead or god_pivot == null:
 		return false
 	var d: Vector3 = god_pivot.global_position - player.global_position
 	return absf(d.x) < 2.6 and absf(d.y) < 2.5
@@ -1056,13 +1161,7 @@ func _talk_to_god() -> void:
 	state.run_count = 0
 	state.lives = state.max_lives()
 	state.map_node = state.phase
-	var lines: Array = []
-	for l in Data.GODS[god_id]["thanks"]:
-		var line := {"who": l[0], "text": l[1], "bg": "freed"}
-		if l.size() > 2:
-			line["face"] = l[2]
-		lines.append(line)
-	state.go_dialogue(lines, "res://map.tscn")
+	state.go_dialogue(state.thanks_lines(god_id), "res://map.tscn")
 
 
 # ================================================================ História (de Story.swift)

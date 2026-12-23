@@ -67,6 +67,15 @@ const TUTORIAL_SIGNS := {
 	"h": ["Espaço no ar, perto do gancho: prender  ·  Espaço de novo: soltar", "Um abismo largo demais até para você. Pule e, perto do gancho, aperte Espaço de novo: um laço de luz te prende. Balance com A e D e solte com Espaço quando estiver indo para a frente."],
 	"8": ["E   falar  ·  Esc   pausa", "Nos labirintos, um deus estará preso no fim. Derrote o Guardião e aperte E para falar com ele. Agora entre no anel de luz."],
 }
+## Volta da fase 3D (Raízes do Mundo), antes do agradecimento do Curupira.
+const DEEP_WON := [
+	{"who": "curupira", "bg": "freed", "face": "shout", "text": "Você voltou! Aquele braço te puxou para as Raízes do Mundo. Nem eu desço lá sozinho."},
+	{"who": "zeus", "bg": "freed", "text": "Há uma floresta inteira debaixo desta. E alguma coisa enorme se mexendo no fundo dela."},
+	{"who": "narrador", "bg": "scene_oracle", "text": "Aquilo que o puxou não veio de portal nenhum. Já estava lá embaixo, esperando."},
+]
+const DEEP_LOST := [
+	{"who": "curupira", "bg": "freed", "text": "As raízes cuspiram você de volta! Sorte a sua: elas não gostam de estrangeiros."},
+]
 const TUTORIAL_END := [
 	{"who": "narrador", "bg": "scene_oracle", "face": "happy", "text": "Muito bem. Você aprendeu tudo o que eu podia ensinar daqui do templo."},
 	{"who": "narrador", "bg": "scene_oracle", "text": "Lembre-se: são três vidas. Se todas se forem, o poço escurece e você volta ao mapa. Os deuses libertados continuam livres."},

@@ -390,8 +390,41 @@ def music():
     song(150, 16, [b_bass, b_lead, b_drums], 'music_boss', 0.75)
 
 
+def music_deep():
+    """Raízes do Mundo (fase 3D): floresta subterrânea; pad lento, marimba com eco, gotas e tambor distante (Mi menor)."""
+    def d_pad(buf, beat, bars):
+        chords = [['E2', 'B2', 'G3'], ['C3', 'G3', 'E4'], ['A2', 'E3', 'C4'], ['B2', 'F#3', 'D4']]
+        for b in range(0, bars, 2):
+            ch = chords[(b // 2) % 4]
+            place(buf, pad([hz(n) for n in ch], 8 * beat) * 1.0, b * 4 * beat)
+            place(buf, bass(hz(ch[0]), 3.5 * beat) * 0.45, b * 4 * beat)
+
+    def mar(f, d):
+        n = 0.5
+        return (osc(f, n) + 0.35 * osc(f * 3.9, n) * env(int(SR * n), 0.001, 0.06)) * env(int(SR * n), 0.002, 0.42)
+
+    def d_mel(buf, beat, bars):
+        ph = [('E4', .5), ('G4', .5), ('B4', 1), (None, .5), ('A4', .5), ('G4', 1), ('E4', .5), ('G4', .5), ('C5', 1), ('B4', 1), (None, 1),
+              ('A4', .5), ('C5', .5), ('E5', 1), (None, .5), ('D5', .5), ('C5', 1), ('B4', .5), ('A4', .5), ('F#4', 1), ('B4', 1), (None, 1)]
+        m = np.zeros_like(buf)
+        seq_notes(m, beat, ph * (bars // 4), mar, 0.5)
+        buf += echo(m, beat * 0.75, 0.4, 3)[:len(buf)] * 0.6
+
+    def d_perc(buf, beat, bars):
+        r = np.random.default_rng(3)
+        for b in range(bars):
+            for k in (0, 2.75):
+                place(buf, atabaque(64) * 0.55, (b * 4 + k) * beat)
+            place(buf, atabaque(150, True) * 0.2, (b * 4 + 1.5) * beat)
+            f = 1400 + 900 * r.random()          # gota d'água
+            place(buf, echo(osc(sweep(f, f * 1.6, 0.06), 0.06) * env(int(SR * .06), 0.001, 0.055), 0.21, 0.45, 3) * 0.14, (b * 4 + 4 * r.random() * 0.9) * beat)
+    song(88, 16, [d_pad, d_mel, d_perc], 'music_deep', 0.7)
+
+
 if __name__ == '__main__':
-    what = set(sys.argv[1:]) or {'sfx', 'music'}
+    what = set(sys.argv[1:]) or {'sfx', 'music', 'deep'}
+    if 'deep' in what:
+        music_deep()
     if 'sfx' in what:
         sfx()
     if 'music' in what:

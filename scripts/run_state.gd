@@ -41,6 +41,7 @@ var phase := 1                     # fase em jogo (1..4)
 var map_node := 0                  # onde Zeus está no mapa (0 = portal do Olimpo)
 var run_count := 0                 # tentativas na fase atual
 var last_defeat := {}               # {"hero", "phase", "score", "time"} para a tela de fim de jogo
+var pending_deep := {}             # fase 3D em andamento: {"god": quem agradece na volta}
 var pending_dialogue := {}         # {"lines": [...], "next": "res://map.tscn", "bg": "..."}
 
 
@@ -65,6 +66,15 @@ func _ready() -> void:
 	_add_action("leave", [KEY_M], [JOY_BUTTON_BACK])
 	_add_action("shop", [KEY_L], [JOY_BUTTON_LEFT_STICK])
 	_add_action("potion", [KEY_R], [JOY_BUTTON_LEFT_STICK])
+	# fase 3D: Espaço só pula (W e ↑ andam) e Q/E giram a câmera
+	_add_action("jump3d", [KEY_SPACE], [JOY_BUTTON_A])
+	_add_action("cam_left", [KEY_Q], [])
+	_add_action("cam_right", [KEY_E], [])
+	for side in [["cam_left", -1.0], ["cam_right", 1.0]]:
+		var jm := InputEventJoypadMotion.new()
+		jm.axis = JOY_AXIS_RIGHT_X
+		jm.axis_value = side[1]
+		InputMap.action_add_event(side[0], jm)
 	lives = max_lives()
 
 
@@ -260,6 +270,40 @@ func go_dialogue(lines: Array, next: String) -> void:
 	pending_dialogue = {"lines": lines, "next": next}
 	get_tree().change_scene_to_file("res://dialogue.tscn")
 
+
+
+## Falas de agradecimento do deus libertado, prontas para a tela de diálogo.
+func thanks_lines(god: String) -> Array:
+	var lines: Array = []
+	for l in Data.GODS[god]["thanks"]:
+		var line := {"who": l[0], "text": l[1], "bg": "freed"}
+		if l.size() > 2:
+			line["face"] = l[2]
+		lines.append(line)
+	return lines
+
+
+## Prêmio da fase 3D: energia, um néctar e, se faltar alguma, uma relíquia nova. Devolve o id da relíquia ou "".
+func deep_reward(gain: int) -> String:
+	energia += gain
+	potions = mini(Data.MAX_POTIONS, potions + 1)
+	var miss := _missing_relics()
+	var rid := ""
+	if not miss.is_empty():
+		rid = miss[randi() % miss.size()]
+		unlock_relic(rid)
+	save_game()
+	return rid
+
+
+## Sai da fase 3D: o deus recebe o herói de volta e agradece; depois, o mapa.
+func leave_deep(won: bool) -> void:
+	var god: String = pending_deep.get("god", "curupira")
+	pending_deep = {}
+	run_count = 0
+	lives = max_lives()
+	map_node = phase
+	go_dialogue((Data.DEEP_WON if won else Data.DEEP_LOST) + thanks_lines(god), "res://map.tscn")
 
 
 # ---------------------------------------------------------------- Relíquias e pontos
