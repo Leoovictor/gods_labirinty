@@ -11,6 +11,11 @@ var last_x := 0.0
 var stuck_t := 0.0
 var long_stuck := 0.0
 var back_t := 0.0
+var nav                        # caminho pela fase (nav.gd)
+var plan: Array = []
+var plan_t := 0.0
+var rush_x := 0.0
+var lost_t := 0.0
 
 
 func _physics_process(delta: float) -> void:
@@ -29,11 +34,39 @@ func _think(delta: float) -> void:
 	if game == null or game.player == null or game.player.dead:
 		return
 	t += delta
+	if nav == null:
+		nav = preload("res://scripts/nav.gd").new()
+		nav.setup(game)
+		if "--navtest" in OS.get_cmdline_user_args():
+			_nav_test()
+			return
 	if "--debug" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 60 == 0:
 		print("frame=%d ts=%.2f depth=%d pos=%s hp=%d enemies=%d dead=%s go=%s charge=%.2f stag=%.2f atk=%d sp=%.0f proc=%s" % [Engine.get_physics_frames(), Engine.time_scale, game.hitstop_depth, game.player.global_position, game.player.hp, game.enemies.size(), game.player.dead, game.game_over, game.player.charge_t, game.player.stagger_t, game.player.attack_step, game.player.special, game.player.is_physics_processing()])
 	attack_t -= delta
 	jump_hold -= delta
 	var pl = game.player
+	if "--rush" in OS.get_cmdline_user_args():          # teste: só corre, pula e dá dash, sem lutar (não pode chegar ao chefe)
+		Input.action_press("move_right")
+		for a in ["jump", "dash"]:
+			Input.action_release(a)
+			if Engine.get_physics_frames() % 24 == (0 if a == "jump" else 10):
+				Input.action_press(a)
+		rush_x = maxf(rush_x, pl.global_position.x)
+		if Engine.get_physics_frames() % 1800 == 0:
+			var walls: Array = game.parts.seals.map(func(s): return s["x"]) + game.parts.doors.map(func(d): return d["x"])
+			print("CORRIDA chegou a x=%.1f de %d (portas e selos em %s)" % [rush_x, game.final_col, walls])
+		return
+	if "--showcase" in OS.get_cmdline_user_args():      # teste visual: golpeia parado com a arma do espaço J e bebe do frasco
+		for a in ["attack", "potion", "move_right"]:
+			Input.action_release(a)
+		if t < 0.9:
+			Input.action_press("move_right")
+		elif t > 6.0 and t < 6.1:
+			pl.hp = 40
+			Input.action_press("potion")
+		elif t < 5.6 and Engine.get_physics_frames() % 8 == 0:
+			Input.action_press("attack")
+		return
 	if "--pit" in OS.get_cmdline_user_args() and fmod(t, 5.0) < delta and t > 1.0:
 		pl.global_position.y = -3.5     # teste: força uma queda no abismo a cada 5 s
 		print("TESTE queda t=%.1f hp=%d" % [t, pl.hp])
@@ -84,8 +117,6 @@ func _think(delta: float) -> void:
 		for a2 in ["move_left", "move_right", "attack", "jump"]:
 			Input.action_release(a2)
 		return
-	if "--curvelog" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 15 == 0 and absf(game.cam_yaw) > 0.05:
-		print("CURVA f=%d yaw=%.2f" % [Engine.get_frames_drawn(), game.cam_yaw])
 	if "--shottest" in OS.get_cmdline_user_args():
 		# teste: um vilão atira uma bolinha no herói a cada 2 s; o bot fica parado e rebate
 		if Engine.get_physics_frames() % 60 == 30:
@@ -108,7 +139,11 @@ func _think(delta: float) -> void:
 		return
 	if "--dashlog" in OS.get_cmdline_user_args() and pl.dash_t > 0.13:
 		print("DASH frame=%d ar=%s" % [Engine.get_frames_drawn(), pl.dash_air])
-	for a in ["move_left", "move_right", "attack", "dash", "bolt", "skip", "special", "interact", "parry", "move_down", "potion"]:
+	if game.parts.choosing:
+		if Engine.get_process_frames() % 6 == 0:
+			Input.action_press("attack" if "--take=1" in OS.get_cmdline_user_args() else "bolt")
+		return
+	for a in ["move_left", "move_right", "move_up", "attack", "dash", "bolt", "skip", "special", "interact", "parry", "move_down", "potion"]:
 		Input.action_release(a)
 	# Apara tiros que estão chegando (testa o parry e o reflexo).
 	for sh in game.enemy_shots:
@@ -156,15 +191,17 @@ func _think(delta: float) -> void:
 	if not pl.is_on_floor() and pl.coyote_t <= 0.0 and game.in_hook_zone(p.x, 1.0):
 		Input.action_press("move_right")
 		var hk = game.nearest_hook(pl)
-		if hk != null and (hk["node"] as Node3D).position.x > p.x - 0.3 and (pl.velocity.y < 6.0) and jump_hold <= -0.05:
+		if hk != null and (hk["node"] as Node3D).position.x > p.x - 1.0 and (pl.velocity.y < 6.0) and jump_hold <= -0.05:
 			Input.action_press("jump")
 			jump_hold = 0.05
 		return
 	stuck_t = stuck_t + delta if absf(p.x - last_x) < 0.02 else 0.0
 	long_stuck = long_stuck + delta if absf(p.x - last_x) < 0.05 else maxf(0.0, long_stuck - delta * 0.2)
 	last_x = p.x
+	if pl.ladder != null:
+		long_stuck = 0.0
 	# Preso há muito tempo: volta um pouco para a esquerda e tenta de novo.
-	if long_stuck > 3.0:
+	if long_stuck > 3.0 and pl.ladder == null and pl.attack_step < 0:
 		long_stuck = 0.0
 		back_t = 0.9
 	if back_t > 0.0:
@@ -174,16 +211,19 @@ func _think(delta: float) -> void:
 			Input.action_press("jump")
 			jump_hold = 0.4
 		return
-	if stuck_t > 1.2 and pl.is_on_floor() and jump_hold <= 0.0:
+	if stuck_t > 1.2 and pl.is_on_floor() and jump_hold <= 0.0 and plan.is_empty():
 		Input.action_press("move_right")
 		Input.action_press("jump")
 		jump_hold = 0.4
 		stuck_t = 0.0
 		return
 	# no ar sobre um buraco largo: dash para alcançar o outro lado
-	if not pl.is_on_floor() and pl.velocity.y < 2.0 and not game._solid_at(p + Vector3(0, -1.5, 0)) and not game._solid_at(p + Vector3(0, -3.5, 0)) \
+	if not pl.is_on_floor() and pl.coyote_t <= 0.0 and plan.is_empty() and pl.velocity.y < 2.0 and not game._solid_at(p + Vector3(0, -1.5, 0)) and not game._solid_at(p + Vector3(0, -3.5, 0)) \
 			and not game._solid_at(Vector3(p.x + maxf(0.5, (p.y - 2.0) * 0.8), 1.5, 0)):
 		Input.action_press("dash")
+	if pl.ladder != null:
+		_follow(pl, delta)
+		return
 	var target_dir := 1.0
 	var nearest = null
 	var best := 999.0
@@ -195,6 +235,8 @@ func _think(delta: float) -> void:
 		if e.kind != "portal" and not game._solid_at(Vector3(c.x, p.y - 0.5, 0.0)) and not game._solid_at(Vector3(c.x, p.y - 1.5, 0.0)):
 			continue
 		var d := absf(c.x - p.x)
+		if game.parts.blocked_at(Vector3((c.x + p.x) * 0.5, p.y + 0.5, 0)) or not e._sees_player() and e.kind != "portal":
+			continue
 		if d < best and absf(c.y - p.y - 0.6) < 2.5:
 			best = d
 			nearest = e
@@ -228,7 +270,7 @@ func _think(delta: float) -> void:
 		if threat and pl.is_on_floor() and jump_hold <= 0.0:
 			Input.action_press("jump")
 			jump_hold = 0.4
-	if pl.hp < pl.max_hp * 0.4 and game.state.potions > 0:
+	if pl.hp < pl.max_hp * 0.4 and game.state.flask > 0:
 		Input.action_press("potion")
 	if nearest != null and best < 2.2:
 		var c2: Vector2 = nearest.center()
@@ -255,14 +297,12 @@ func _think(delta: float) -> void:
 		elif nearest.state == "windup" and best < 1.6:
 			Input.action_press("dash")
 	else:
-		Input.action_press("move_right")
-		var ahead := p + Vector3(1.2, 0.5, 0.0)
-		var floor_ahead: bool = game._solid_at(p + Vector3(1.6, -0.5, 0.0)) or game._solid_at(p + Vector3(2.6, -0.5, 0.0))
-		if (game._solid_at(ahead) or not floor_ahead or stuck_t > 0.6) and jump_hold <= 0.0 and pl.is_on_floor():
-			Input.action_press("jump")
-			jump_hold = 0.4
+		_follow(pl, delta)
 		if nearest != null and best > 3.0 and best < 8.0:
 			Input.action_press("bolt")
+		if game.parts.near_jar != null and "--take" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 40 == 0:
+			Input.action_press("interact")
+		return
 	# lutando na beirada: pula em vez de andar para dentro do buraco
 	for d in [["move_right", 1.0], ["move_left", -1.0]]:
 		if Input.is_action_pressed(d[0]) and pl.is_on_floor() and jump_hold <= 0.0 \
@@ -271,6 +311,119 @@ func _think(delta: float) -> void:
 			jump_hold = 0.4
 	if int(t * 2.0) % 6 == 0:
 		Input.action_press("skip")
+
+
+# ---------------------------------------------------------------- Caminho
+
+## Para onde ir agora: o vilão mais perto que segura o próximo selo ou, sem selo, a arena do chefe.
+func _goal(p: Vector3) -> Vector2i:
+	for s in game.parts.seals:
+		if s["open"] or float(s["x"]) < p.x:
+			continue
+		var here: Vector2i = nav.node_at(p)
+		var best := Vector2i(-1, -1)
+		var bd := 1e9
+		for e in s["foes"]:
+			if not is_instance_valid(e) or e.dead:
+				continue
+			var n: Vector2i = nav.node_at(e.global_position)
+			var d := absf(e.global_position.x - p.x)
+			if n.x >= 0 and d < bd and (n == here or not nav.path(here, n).is_empty()):
+				bd = d
+				best = n
+		if best.x >= 0:
+			return best
+		return nav.node_at(Vector3(float(s["x"]) - 1.5, 2.2, 0))
+	return nav.node_at(Vector3(game.final_col + 4.5, 2.2, 0)) if not game.tutorial else nav.node_at(game.exit_pos)
+
+
+func _follow(pl, delta: float) -> void:
+	var p: Vector3 = pl.global_position
+	plan_t -= delta
+	if (pl.is_on_floor() and plan_t <= 0.0) or plan.is_empty():
+		plan_t = 0.25
+		var here: Vector2i = nav.node_at(p)
+		var goal := _goal(p)
+		if here == goal:              # o alvo está aqui mesmo (voando em cima, por exemplo): pula e bate
+			if pl.is_on_floor() and jump_hold <= 0.0 and Engine.get_physics_frames() % 50 == 0:
+				Input.action_press("jump")
+				jump_hold = 0.4
+			elif attack_t <= 0.0:
+				Input.action_press("attack")
+				attack_t = 0.2
+			plan = []
+			return
+		plan = nav.path(here, goal)
+		if plan.is_empty():
+			lost_t += 0.25
+			if lost_t > 6.0:
+				lost_t = -60.0
+				print("PRESO sem caminho em x=%.1f y=%.1f alvo=%s" % [p.x, p.y, _goal(p)])
+			Input.action_press("move_right")
+			return
+		lost_t = 0.0
+	while plan.size() > 1 and pl.is_on_floor() and int(floor(p.x)) == plan[0][0].x and absf(p.y - plan[0][0].y) < 1.15:
+		plan.pop_front()
+	var to: Vector2i = plan[0][0]
+	if "--plan" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 20 == 0:
+		print("PLANO x=%.1f y=%.1f chao=%s vx=%.1f esc=%s -> %s" % [p.x, p.y, pl.is_on_floor(), pl.velocity.x, pl.ladder != null, plan.slice(0, 4)])
+	var kind: String = plan[0][1]
+	var dx := to.x + 0.5 - p.x
+	var dir := signf(dx) if absf(dx) > 0.15 else 0.0
+	if kind == "ladder" or pl.ladder != null:
+		var up := float(to.y) > p.y
+		if pl.ladder == null and absf(dx) > 0.3:
+			Input.action_press("move_right" if dx > 0.0 else "move_left")
+			return
+		if pl.ladder != null and kind != "ladder":
+			up = true
+		Input.action_press("move_up" if up else "move_down")
+		return
+	if dir != 0.0:
+		Input.action_press("move_right" if dir > 0.0 else "move_left")
+	if game.parts.blocked_at(p + Vector3(dir * 1.2, 0.8, 0)) or game.parts.blocked_at(p + Vector3(dir * 0.7, 0.8, 0)):
+		if attack_t <= 0.0:
+			Input.action_press("attack")
+			attack_t = 0.15
+		return
+	var edge: bool = pl.is_on_floor() and not nav.ground_near(p + Vector3(dir * 0.75, 0, 0))
+	if pl.is_on_floor() and jump_hold <= 0.0 and (kind == "jump" or kind == "hook" and edge or kind == "leap" and edge or stuck_t > 0.6):
+		Input.action_press("jump")
+		jump_hold = 0.42
+	if kind == "leap" and not pl.is_on_floor() and jump_hold <= 0.0 and pl.coyote_t <= 0.0 and absf(dx) > 2.5 and pl.velocity.y < -4.0:
+		Input.action_press("dash")
+
+
+## --navtest: confere se dá para chegar ao chefe e a cada vilão que segura um selo; imprime e sai.
+func _nav_test() -> void:
+	var start: Vector2i = nav.node_at(game.player.global_position)
+	var end: Vector2i = nav.node_at(Vector3(game.final_col + 4.5, 2.2, 0))
+	var bad: Array = []
+	var way: Array = nav.path(start, end)
+	if way.is_empty():
+		var far := 0
+		for n in nav.feet:
+			if n.x > far and not nav.path(start, n).is_empty():
+				far = n.x
+		bad.append("chefe inalcançável (parou em x=%d)" % far)
+	for s in game.parts.seals:
+		if s["foes"].is_empty():
+			bad.append("selo x=%.0f sem vilões" % s["x"])
+		for e in s["foes"]:
+			var n: Vector2i = nav.node_at(e.global_position)
+			if n.x < 0 or nav.path(start, n).is_empty() or n.x >= int(s["x"]):
+				bad.append("%s em %s fora de alcance" % [e.kind, n])
+	for j in game.parts.jars:
+		if nav.path(start, nav.node_at(j["pos"])).is_empty():
+			bad.append("redoma %s fora de alcance" % j["pos"])
+	for n in nav.feet:
+		if game._cell(n.x, game.H - n.y) == "-" and not nav.feet.has(n + Vector2i(-1, 0)) and nav.path(start, n).is_empty():
+			bad.append("passarela %s fora de alcance" % n)
+	var kinds := {}
+	for w in way:
+		kinds[w[1]] = int(kinds.get(w[1], 0)) + 1
+	print("NAV fase %d seed %d colunas %d esquinas %d selos %d portas %d: %s %s" % [game.state.phase, game.rng.seed, game.W, game.fold.corners.size(), game.parts.seals.size(), game.parts.doors.size(), "OK" if bad.is_empty() else "FALHA " + str(bad), kinds])
+	get_tree().quit()
 
 
 # ---------------------------------------------------------------- Teste do tentáculo (--tenttest [--parry|--struggle|--cut|--weak])

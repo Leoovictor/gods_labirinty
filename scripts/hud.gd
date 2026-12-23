@@ -1,5 +1,5 @@
 extends CanvasLayer
-## HUD: vida, energia, ânforas, raio, barra do chefe, falas com retrato, faixas de título e vinheta.
+## HUD: vida, energia, armas, barra do chefe, falas com retrato, faixas de título e vinheta.
 ## Paleta da identidade visual do jogo (índigo, bronze, ouro, turquesa, creme).
 
 const GOLD := Color("#f4b537")
@@ -21,8 +21,7 @@ var game
 var zeus_bar: Dictionary
 var energy_label: Label
 var energy_box: HBoxContainer
-var potion_label: Label
-var bolt_label: Label
+var arms                      # armas e frasco (hud_weapons.gd)
 var run_label: Label
 var boss_box: VBoxContainer
 var boss_bar: Dictionary
@@ -119,7 +118,7 @@ func _build() -> void:
 	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(vig)
 
-	# Canto superior esquerdo: Zeus, vida, energia e ânforas de néctar.
+	# Canto superior esquerdo: Zeus, vida e energia.
 	var tl := VBoxContainer.new()
 	tl.position = Vector2(26, 20)
 	tl.add_theme_constant_override("separation", 4)
@@ -164,18 +163,8 @@ func _build() -> void:
 	energy_box.add_child(eic)
 	energy_label = _label(18, Color("#9ff8f2"))
 	energy_box.add_child(energy_label)
-	var pic := TextureRect.new()
-	pic.custom_minimum_size = Vector2(28, 28)
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	if ResourceLoader.exists("res://assets/shop_nectar.png"):
-		pic.texture = Art.tex("shop_nectar")
-	energy_box.add_child(pic)
-	potion_label = _label(16, CREAM)
-	energy_box.add_child(potion_label)
 
-	# Canto inferior direito: relíquias (build), raio e barra de especial.
+	# Canto inferior direito: relíquias (build) e barra de especial.
 	var br := VBoxContainer.new()
 	br.alignment = BoxContainer.ALIGNMENT_END
 	br.add_theme_constant_override("separation", 4)
@@ -186,9 +175,6 @@ func _build() -> void:
 	build_box.add_theme_constant_override("separation", 6)
 	br.add_child(build_box)
 	refresh_build()
-	bolt_label = _label(15, CREAM)
-	bolt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	br.add_child(bolt_label)
 	var sp_row := HBoxContainer.new()
 	sp_row.alignment = BoxContainer.ALIGNMENT_END
 	sp_row.add_theme_constant_override("separation", 6)
@@ -214,6 +200,10 @@ func _build() -> void:
 	_place(run_label, 0.5, 0.0, -220, 18, 220, 42)
 	add_child(run_label)
 
+	arms = preload("res://scripts/hud_weapons.gd").new()
+	add_child(arms)
+	arms.setup(self)
+
 	# Barra do chefe.
 	boss_box = VBoxContainer.new()
 	_place(boss_box, 0.5, 0.0, -258, 46, 258, 160)
@@ -228,7 +218,7 @@ func _build() -> void:
 
 	# Ajuda de controles.
 	var help := _label(13, Color(1, 0.95, 0.85, 0.75), 4)
-	help.text = "A/D mover · Espaço pular · J atacar · ↓ abaixar · F aparar · L dash · K raio · Q especial · E interagir · Enter pular fala · Esc pausa"
+	help.text = "A/D mover · Espaço pular · J e K armas · R frasco · L dash · F aparar · Q especial · E interagir · ↑/↓ escadas · ↓ abaixar · Esc pausa"
 	_place(help, 0.0, 1.0, 20, -30, 860, -8)
 	add_child(help)
 	help.visible = not "--trailer" in OS.get_cmdline_user_args()     # gravação do comercial: sem a linha de comandos
@@ -516,7 +506,7 @@ func _process(delta: float) -> void:
 			game.state.run_count = 0
 			tree.change_scene_to_file("res://map.tscn")
 		return
-	if Input.is_action_just_pressed("pause") and not game.game_over and not game.leaving:
+	if Input.is_action_just_pressed("pause") and not game.game_over and not game.leaving and not game.parts.choosing:
 		tree.paused = true
 		set_paused(true)
 		return
@@ -524,8 +514,6 @@ func _process(delta: float) -> void:
 	var st = game.state
 	_set_bar(zeus_bar, float(pl.hp) / float(pl.max_hp), delta)
 	energy_label.text = str(st.energia)
-	potion_label.text = "×%d  (R)" % st.potions if st.potions > 0 else ""
-	(energy_box.get_child(2) as TextureRect).visible = st.potions > 0
 	_update_avatar(delta, pl)
 	_update_score(delta)
 	var sp: float = pl.special / pl.SPECIAL_MAX
@@ -539,13 +527,6 @@ func _process(delta: float) -> void:
 		var lt: TextureRect = lives_box.get_child(i)
 		lt.texture = Art.tex("life_full" if i < st.lives else "life_empty")
 	_update_interact()
-	var bname := "Raio afiado" if st.bolt_unlocked else "Raio"
-	if pl.bolt_cd > 0.0:
-		bolt_label.text = "K · %s (%.1fs)" % [bname, pl.bolt_cd]
-		bolt_label.modulate = Color(1, 1, 1, 0.75)
-	else:
-		bolt_label.text = "K · %s: pronto" % bname
-		bolt_label.modulate = Color(0.6, 1.4, 1.4, 1.0)
 	run_label.text = "Fase %d · %s · Tentativa %d" % [st.phase, game.phase_info["name"], st.run_count]
 
 	var b = game.boss
@@ -779,6 +760,18 @@ func _art_rect(name: String) -> TextureRect:
 
 
 ## Energia entrou na bolsa: o contador pulsa.
+func weapon_card(id: String) -> void:
+	arms.show_card(id)
+
+
+func weapon_choice(id: String) -> void:
+	arms.show_choice(id)
+
+
+func refresh_weapons() -> void:
+	arms.refresh()
+
+
 func energy_pulse() -> void:
 	energy_box.pivot_offset = Vector2(14, 14)
 	energy_box.scale = Vector2(1.18, 1.18)

@@ -74,8 +74,10 @@ func setup(g, k: String, pos: Vector3) -> void:
 	home = pos
 	t = randf() * 10.0
 	axis_lock_linear_z = true
+	floor_max_angle = deg_to_rad(50.0)
+	floor_snap_length = 0.3
 	collision_layer = 4
-	collision_mask = 1 if kind == "boss" else 9     # 8 = lajes de mármore (o Guardião passa por baixo delas)
+	collision_mask = 1 if kind == "boss" else 25     # 8 = lajes de mármore (o Guardião passa por baixo delas)
 	match kind:
 		"flyer":
 			hp = 34
@@ -127,7 +129,7 @@ func setup(g, k: String, pos: Vector3) -> void:
 		waves_left = DataS.PORTAL_WAVES[lv]
 	max_hp = hp
 	if flying:
-		collision_mask = 9     # voadores agora batem nas paredes e no chão (antes atravessavam o cenário)
+		collision_mask = 25     # 16 = passarelas; voadores agora batem nas paredes e no chão (antes atravessavam o cenário)
 		home = pos
 
 	if kind != "portal":
@@ -402,7 +404,7 @@ func _ranged() -> void:
 func _floor_ahead() -> bool:
 	var space := get_world_3d().direct_space_state
 	var from := global_position + Vector3(facing * (half.x + 0.25), 0.3, 0.0)
-	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -1.2, 0), 1)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -1.2, 0), 1 | 16)
 	return not space.intersect_ray(q).is_empty()
 
 
@@ -622,7 +624,7 @@ func _die(_dir: float, reward: bool) -> void:
 	if not death_frames.is_empty():
 		# cai para trás (para longe do golpe) e fica deitado no chão
 		corpse = true
-		collision_mask = 1 if kind == "boss" else 9   # continua batendo no chão, mas o herói passa por cima
+		collision_mask = 1 if kind == "boss" else 25   # continua batendo no chão, mas o herói passa por cima
 		var away := signf(_dir) if absf(_dir) > 0.01 else float(-facing)
 		facing = -int(away) if away != 0.0 else facing      # de frente para quem o derrubou
 		velocity = Vector3(away * (2.5 if kind == "boss" else 4.0), 4.0 if not flying else 1.0, 0.0)

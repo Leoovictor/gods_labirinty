@@ -16,11 +16,14 @@ da sombra e liberta Xangô, que dá o Raio de presente para as próximas tentati
 | --- | --- | --- |
 | Mover | A/D ou ←/→ | Analógico / D-pad |
 | Pular (segure para ir mais alto) | Espaço, W ou ↑ | A |
-| Atacar (combo de 3) | J ou Z | X |
+| Arma do espaço 1 | J ou Z | X |
 | Dash (invencível) | L, Shift ou C | B / RB |
-| Raio de Xangô | K ou X | Y |
+| Arma do espaço 2 | K ou X | Y |
+| Beber do frasco | R | L3 |
+| Subir / descer escada | W/S ou ↑/↓ | D-pad / analógico |
+| Descer da passarela | ↓ + Espaço | ↓ + A |
+| Interagir, pegar arma, entrar | E | A |
 | Pular fala | Enter | Select |
-| Nova tentativa | R | Start |
 
 ## Onde está cada coisa
 
@@ -55,7 +58,7 @@ O diálogo leva de volta ao mapa, com a próxima fase liberada.
 - O narrador é o **Oráculo**: uma figura encapuzada que observa todos os mundos pelo poço do seu templo e zela
   pelo equilíbrio entre eles. A arte (retrato falando, templo e visão no poço) está em `art_src/oracle/`.
 - **Fase 0 · Treino na Encruzilhada:** no mapa, o ponto de partida. O Oráculo ensina andar, pular, dash, combo,
-  especial, portais e romã. No treino não se perde vida.
+  especial, escadas, portas, troca de arma, portais e frasco. No treino não se perde vida.
 
 ## Combate: parry, abaixar e pontos
 
@@ -73,7 +76,7 @@ O diálogo leva de volta ao mapa, com a próxima fase liberada.
 | Xangô | Salto do Trovão | Pulo duplo; o segundo pulo solta um estrondo que fere quem está perto |
 | Ogum | Pele de Ferro | 25% menos dano e quase não é empurrado |
 | Iansã | Ventania | Dois dashes no ar |
-| Oxalá | Paz Interior | Fora de perigo por 4 s, recupera vida aos poucos |
+| Oxalá | Paz Interior | O frasco cura 70% (em vez de 50%) e ele bebe mais rápido |
 
 Pulo e queda soltam poeira (mais forte em quedas altas). Ao entrar na arena do Guardião, um portão de ferro cai
 atrás do herói e não deixa voltar. O fundo tem objetos 3D sem interação: arcos, estátuas, braseiros, estandartes,
@@ -87,11 +90,36 @@ vasos quebráveis e os altares das relíquias.
 
 ## Vasos, cura e fim de jogo
 
-- Vasos, ânforas, caixas e urnas amaldiçoadas espalhados pelas fases quebram com golpes (explodem em pixels) e soltam
-  gotas de cura (+10 / +30) ou moedas. Vilões às vezes soltam gotas de cura (mais quando a vida está baixa); portais e o
-  chefe sempre soltam uma grande. Arte do ChatGPT em `art_src/props/`.
+- Nada cura sozinho: a cura é o **frasco de néctar (R)**, com 2 doses por tentativa (até 5 com Néctar Farto, na loja).
+  Cada dose devolve metade da vida; levar um golpe enquanto bebe interrompe, sem gastar a dose.
+- Voltam uma dose: portais destruídos, urnas amaldiçoadas e a fonte antes do chefe. Vasos e caixas soltam energia.
 - **Fim de jogo:** ao perder as 3 vidas, uma tela com arte do ChatGPT (`art_src/gameover/`): Zeus caído no labirinto,
   ou o poço do Oráculo escurecendo para os outros heróis, com pontos e tempo da tentativa; depois o Oráculo fala e volta ao mapa.
+
+## Armas
+
+Dois espaços (**J** e **K**). As armas ficam em redomas: **E** pega e você escolhe qual sai. Números em `scripts/weapons.gd`,
+arte do ChatGPT em `art_src/armas/`.
+
+| Arma | Como é |
+|---|---|
+| Golpe do herói | o combo próprio de cada um |
+| Raio | tiro que cruza a sala |
+| Chicote | alcance longo; a ponta dá crítico |
+| Tacape | lento, atordoa e quebra porta de uma vez |
+| Adagas | muito rápidas; crítico pelas costas ou em vilão tonto |
+| Lança de caçador | estocada; crítico em vilões agrupados |
+| Arco | crítico de longe |
+| Machado | vai e volta para a mão |
+
+## Peças da fase
+
+- **Esquinas em L** (`scripts/fold.gd`): a física continua reta, o visual dobra 90° em volta do prédio e a câmera acompanha.
+- **Rampas, escadas, passarelas, portas, selos e redomas** (`scripts/parts.gd`): cada uma é uma letra em `rooms.gd`.
+- **Selos:** a barreira só abre quando os vilões da sala caem, então não dá para cruzar a fase só no dash.
+- **Mapa livre** (`scripts/map_world.gd`): ande por onde quiser; a máscara `<mapa>_walk.png` diz onde é chão
+  (`art_src/mapa/cut_mapa.py`).
+- Testes: `-- --autoplay --level --phase=N --seed=N` com `--navtest` (toda sala tem saída?) ou `--rush` (só dash).
 
 ## Relíquias (builds)
 
@@ -104,7 +132,7 @@ Altares nas fases guardam relíquias que liberam novos ataques. Leve até 3; tro
 | Oxê de Xangô | Fase 1 | 3º golpe solta uma onda de trovão |
 | Brasa da Forja | Fase 1 | golpes incendeiam (3 s) |
 | Lança de Ogum | Fase 2 | atacar durante o dash: estocada |
-| Semente do Iroko | Fase 2 | cada vilão derrotado cura 3 |
+| Semente do Iroko | Fase 2 | a cada 6 vilões, +1 dose no frasco |
 | Leque de Iansã | Fase 3 | o dash corta quem você atravessa |
 | Raio em Cadeia | Fase 3 | o raio salta para mais 2 vilões |
 | Égide | Fase 4 | aparar solta uma onda de choque |
@@ -119,7 +147,7 @@ Draugr e Lobo de gelo (nórdicos), Obsessor (espírito da sombra), Feiticeira-ma
 Ataques à distância: o Obsessor paira e atira orbes de sombra, a Feiticeira lança fogo, o Draugr arremessa machados de gelo
 e o Guardião solta um leque de orbes. Os voadores colidem com o cenário.
 Quando Zeus chega perto de um portal, ele solta ondas de vilões (até 3 ondas, no máximo 3 vivos por vez).
-Destrua o portal para parar as ondas. A romã recupera 25 de vida.
+Destrua o portal para parar as ondas.
 
 ## Artes
 

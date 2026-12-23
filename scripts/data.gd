@@ -60,7 +60,10 @@ const TUTORIAL_SIGNS := {
 	"4": ["L ou Shift   dash  (funciona no ar)", "Este é largo demais para um pulo só. Pule e, no ar, aperte L: um avanço rápido. Durante o dash nada te atinge."],
 	"5": ["J   atacar  ·  K   raio de longe", "Bonecos de treino. Aperte J três vezes seguidas: o terceiro golpe é o mais forte. De longe, K lança um raio: mais fraco que o golpe, mas seguro."],
 	"6": ["Q   especial  (barra amarela)", "A barra amarela é o especial: enche quando você acerta e derrota vilões. Desta vez eu a enchi para você. Aperte Q! E cuidado: o Obsessor atira de longe."],
-	"7": ["Destrua o portal  ·  quebre vasos: cura", "Portais trazem vilões de outros mundos, em ondas. Destrua o portal para parar as ondas. A romã recupera vida, e vasos quebrados às vezes guardam gotas de cura."],
+	"7": ["Destrua o portal  ·  R   beber do frasco", "Portais trazem vilões de outros mundos, em ondas. Destrua o portal para parar as ondas. Se você se ferir, aperte R para beber do frasco de néctar: são poucas doses, escolha bem a hora. Portais, urnas e fontes como aquela ali devolvem doses."],
+	"m": ["W ou ↑   subir a escada  ·  S ou ↓   descer", "Uma rampa e uma escada. Chegue perto da escada e segure W ou a seta para cima. Nas passarelas de madeira dá para passar por baixo; para descer delas, segure S e aperte Espaço."],
+	"n": ["J   quebrar a porta", "Porta trancada? Nenhuma é mais forte que você. Golpeie até ela ceder: quem estiver do outro lado leva o susto."],
+	"q": ["E   pegar a arma  ·  depois J ou K para escolher o espaço", "Uma arma antiga, guardada numa redoma. Aperte E e escolha: J ou K. Você leva duas armas de cada vez, e a que sair fica na redoma."],
 	"k": ["S ou ↓   abaixar  ·  abaixado + J   rasteira", "Segure S ou ↓ para abaixar: tiros e golpes altos passam por cima. Abaixado, J dá uma rasteira."],
 	"9": ["F   aparar (parry): aperte quando o golpe chegar", "Este feiticeiro atira fogo. Aperte F no instante em que o tiro chegar: você apara e devolve o golpe! Aparar também atordoa quem ataca de perto."],
 	"0": ["Relíquias liberam novos ataques  ·  B no mapa", "Um altar! Relíquias dos deuses estão espalhadas pelas fases. Cada uma libera um novo tipo de ataque. Você leva até três: troque no mapa, com B. Esta é a Queda do Martelo: pule, segure ↓ e ataque."],
@@ -256,7 +259,7 @@ const HEROES := {
 	"oxala": {
 		"name": "Oxalá", "frames": "oxala_pf", "color": "#f4f8ff", "speed": 6.6, "damage": 1.15, "max_hp": 130,
 		"special": "Luz da Criação", "special_desc": "Uma cúpula de luz cura o herói e fere os vilões ao redor.",
-		"passive": "Paz Interior", "passive_desc": "Fora de perigo por 4 s, recupera vida aos poucos.",
+		"passive": "Paz Interior", "passive_desc": "O frasco de néctar cura 70% (em vez de 50%) e ele bebe mais rápido.",
 		"unlock": "Liberte Oxalá no Templo da Paz",
 	},
 	# ------------------------------------------------ Capítulo 1 · Terra Brasilis
@@ -271,7 +274,7 @@ const HEROES := {
 	"iara": {
 		"name": "Iara", "frames": "iara_pf", "color": "#4fe8d0", "speed": 8.0, "damage": 1.0, "max_hp": 100,
 		"special": "Onda Encantada", "special_desc": "Uma onda avança e arrasta os vilões pelo caminho.",
-		"passive": "Águas que Curam", "passive_desc": "Fora de perigo por 4 s, recupera vida aos poucos.",
+		"passive": "Águas que Curam", "passive_desc": "O frasco de néctar cura 70% (em vez de 50%) e ela bebe mais rápido.",
 		"passive_kit": "oxala", "special_kit": "iansa", "fx": "#4fe8d0",
 		"unlock": "Liberte Iara no Rio Encantado",
 	},
@@ -333,7 +336,7 @@ const RELICS := {
 	"oxe": {"name": "Machado do Trovão", "desc": "O 3º golpe do combo solta uma onda de trovão que atravessa os vilões.", "color": "#ff6a5a"},
 	"brasa": {"name": "Brasa da Forja", "desc": "Seus golpes incendeiam: o vilão queima por 3 segundos.", "color": "#ff9a3c"},
 	"lanca": {"name": "Lança Abre-Caminho", "desc": "Ataque durante o dash: estocada de lança que atravessa tudo.", "color": "#7fd6a0"},
-	"semente": {"name": "Semente da Samaúma", "desc": "Cada vilão derrotado devolve 3 de vida.", "color": "#ff5a7a"},
+	"semente": {"name": "Semente da Samaúma", "desc": "A cada 6 vilões derrotados, o frasco de néctar ganha uma dose.", "color": "#ff5a7a"},
 	"leque": {"name": "Leque dos Ventos", "desc": "O dash vira um corte de vento: fere quem você atravessa.", "color": "#ffc07a"},
 	"corrente": {"name": "Raio em Cadeia", "desc": "O raio (K) salta para mais 2 vilões próximos.", "color": "#7ff8f0"},
 	"egide": {"name": "Égide", "desc": "Aparar (F) solta uma onda de choque que fere todos por perto.", "color": "#44e6de"},
@@ -342,7 +345,7 @@ const RELICS := {
 ## Energia divina: cai dos vilões, portais e vasos. Gaste na loja do mapa (tecla L).
 ## cost: preço de cada nível (o tamanho da lista é o nível máximo). "stock": item que se gasta (compra várias vezes).
 const SHOP := {
-	"nectar": {"name": "Ânfora de Néctar", "desc": "Cura metade da vida. Use na fase com R. Leve até 3.", "cost": [40], "stock": 3, "color": "#f4b537"},
+	"nectar": {"name": "Néctar Farto", "desc": "+1 dose no frasco de néctar (R). O frasco volta cheio em cada tentativa.", "cost": [70, 130, 200], "color": "#f4b537"},
 	"coracao": {"name": "Coração de Hera", "desc": "+15 de vida máxima para todos os heróis.", "cost": [80, 120, 170], "color": "#ff5a7a"},
 	"forja": {"name": "Forja de Hefesto", "desc": "Armas afiadas: +10% de dano em todos os golpes.", "cost": [90, 140, 190], "color": "#ff9a3c"},
 	"fio": {"name": "Fio das Moiras", "desc": "+1 vida (coração) em cada tentativa de fase.", "cost": [120, 200], "color": "#44e6de"},
@@ -352,7 +355,9 @@ const SHOP := {
 	"sandalias": {"name": "Sandálias de Hermes", "desc": "+8% de velocidade de corrida.", "cost": [100, 160], "color": "#ffe36b"},
 }
 const SHOP_ORDER := ["nectar", "coracao", "forja", "fio", "atena", "centelha", "bau", "sandalias"]
-const MAX_POTIONS := 3
+const FLASK_BASE := 2            # doses do frasco sem nenhuma compra
+## Paisagem vista depois das esquinas, por capítulo (art_src/fases).
+const VISTAS := {1: "vista_brasil", 3: "vista_savana"}
 
 ## Relíquias de cada fase (0 = treino). Cada uma aparece num altar até ser encontrada.
 const PHASE_RELICS := {0: ["martelo"], 1: ["oxe", "brasa"], 2: ["lanca", "semente"], 3: ["leque", "corrente"], 4: ["egide"]}

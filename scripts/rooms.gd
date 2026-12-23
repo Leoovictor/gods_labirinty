@@ -1,25 +1,28 @@
 extends RefCounted
 ## SALAS DO LABIRINTO (geração procedural de cada tentativa).
-## Cada sala é um mapa em texto, 11 linhas de altura. A primeira linha é o topo.
+## Cada sala é um mapa em texto com até 18 linhas de altura (salas mais baixas ganham ar em cima). A primeira linha é o topo.
 ##
 ##   #  pedra sólida            =  laje de mármore (plataforma)
 ##   P  início de Zeus          C  prisão de Xangô
 ##   b  Cria da Sombra          f  Obsessor (voa e atira)
 ##   B  Guardião da Sombra      t  tocha        c  coluna de mármore
 ##   w  Lobo de gelo            s  Feiticeira   O  portal (solta ondas de vilões)
-##   H  romã (recupera vida)
+##   H  fonte de néctar (enche uma dose do frasco, uma vez)
+##   /  rampa que sobe para a direita    %  rampa que desce (duas letras seguidas = 1 de altura em 2 colunas)
+##   -  passarela de madeira: atravessa por baixo; ↓ + Espaço desce dela      |  escada      +  escada passando pela passarela
+##   p  porta (3 de altura): só abre a golpes       S  selo da sombra (4 de altura): some quando os vilões da sala caem
+##   J  redoma com uma arma                         L  esquina: a fase dobra 90° e o cenário gira com o herói
 ##   Quebráveis (soltam cura/moedas):  v vaso · a ânfora · x caixa · u urna amaldiçoada
 ##   D  decoração sorteada (sem efeito; o jogo também espalha decoração e vasos sozinho)
 ##   R  altar de relíquia (no treino)
 ##   g  gancho (prende e balança: Espaço)     G  gancho que desliza     e  cristal de energia parado no ar
-##   (  )  curva para a esquerda / direita (começa nesta coluna; sem nenhuma, o jogo sorteia duas por fase)
-##   Fase 0 (treino): 1..9, 0, k, h placas do Oráculo · d boneco de treino · X saída (anel de luz)
+##   Fase 0 (treino): 1..9, 0, k, h, m, n, q placas do Oráculo · d boneco de treino · X saída (anel de luz)
 ##
 ## EDITAR O CENÁRIO: troque as letras abaixo e aperte Play no Godot. Cada linha de uma sala precisa ter o mesmo tamanho.
 ##
 ## Regra para as salas se encaixarem: chão nas 2 últimas linhas das duas bordas.
 
-const HEIGHT := 11
+const HEIGHT := 18
 
 const START := [
 	"......................",
@@ -30,7 +33,7 @@ const START := [
 	"......................",
 	"......................",
 	"......c..........c....",
-	"..P...................",
+	"..P.......J...........",
 	"######################",
 	"######################",
 ]
@@ -142,9 +145,266 @@ const MIDDLE := [
 	],
 ]
 
-## Quantas salas comuns cada fase tem (1..4) e os DESAFIOS DE GANCHO dela.
-## n = ganchos, gap = colunas entre eles, rows = linha de cada gancho (menor = mais alto), move = índices que deslizam, foe = Obsessor no caminho.
-const MIDDLE_COUNT := [6, 6, 7, 7]
+## Rampas: / sobe para a direita, % desce.
+const RAMPS := [
+	[
+		"........................",
+		"........................",
+		"........................",
+		"........................",
+		"........................",
+		"........................",
+		"........................",
+		"........................",
+		"............f...........",
+		"........................",
+		"........................",
+		"....t..............t....",
+		"...........b.w..........",
+		".......//######%%.......",
+		".....//##########%%.....",
+		"...//##############%%.v.",
+		"########################",
+		"########################",
+	],
+	[
+		"..............................",
+		"..............................",
+		"..............................",
+		"..............................",
+		"..............................",
+		"..............................",
+		"................s.............",
+		"..................t...........",
+		".....t........................",
+		"..............................",
+		"..............b...u.....t.....",
+		"..........//#########.........",
+		"........//###########.........",
+		"......//#############----.....",
+		"....//###############.........",
+		"..//#################.....w...",
+		"##############################",
+		"##############################",
+	],
+	[
+		"................................",
+		"................................",
+		"................................",
+		"................................",
+		"................................",
+		"................................",
+		"................................",
+		"................................",
+		"..........t.....f.....t.........",
+		"................................",
+		"................................",
+		"................................",
+		".........w.............x........",
+		"......//####%%......//###%%.....",
+		"....//########%%b.//#######%%...",
+		"..//#########################%%.",
+		"################################",
+		"################################",
+	],
+]
+
+## Escadas: a primeira tem uma câmara secreta atrás da porta, com uma arma.
+const LADDERS := [
+	[
+		"............................",
+		"............................",
+		"............................",
+		".............f..............",
+		".............t..............",
+		"....t.......................",
+		"............................",
+		"...........b..w.............",
+		".....--+-#########..........",
+		".......|.#########..........",
+		".......|.#########......t...",
+		"..a....|.#########----......",
+		".---...|.#########..........",
+		".......|.........#..........",
+		".......|.........#..........",
+		".......|.p....J..#.....b....",
+		"############################",
+		"############################",
+	],
+	[
+		"..............................",
+		"..............................",
+		"..............................",
+		"..............................",
+		"..............................",
+		"..............f.....t.........",
+		".....t........................",
+		"..............................",
+		"..................w...........",
+		"...........b....------........",
+		"...-+--..-----................",
+		"....|....................u....",
+		"....|...................---...",
+		"....|.........................",
+		"....|.........................",
+		"....|.....................b...",
+		"#######................#######",
+		"#######................#######",
+	],
+	[
+		"..............................",
+		"..............................",
+		"..............................",
+		"........t.....................",
+		"..............................",
+		"...v.....w....................",
+		"..---+------##....t...........",
+		".....|......##................",
+		".....|......##................",
+		".....|......##......s.........",
+		".....|..b...##----........t...",
+		"..---------+##................",
+		"...........|##................",
+		"...........|##....---.........",
+		"...........|##................",
+		"...........|##........b.......",
+		"##############################",
+		"##############################",
+	],
+]
+
+## Portas: só um golpe abre caminho.
+const DOORS := [
+	[
+		"...........#............",
+		"...........#............",
+		"...........#............",
+		"...........#............",
+		"...........#............",
+		"...........#............",
+		"...........#............",
+		"...........#............",
+		"...........#......f.....",
+		"...........#............",
+		".....t.....#.....t......",
+		"...........#............",
+		"...........#............",
+		"........................",
+		"........................",
+		"....v......p..b..w......",
+		"########################",
+		"########################",
+	],
+	[
+		"........#..........#..........",
+		"........#..........#..........",
+		"........#..........#..........",
+		"........#..........#..........",
+		"........#..........#..........",
+		"........#..........#..........",
+		"........#..........#..........",
+		"........#...t.................",
+		"........#................t....",
+		"........#.......b..p..a.......",
+		"....t...#....-+----#----......",
+		"........#.....|....#..........",
+		"........#.....|....#..........",
+		"..............|....#.....---..",
+		"..............|....#..........",
+		"........p..b..|....#....w.....",
+		"##############################",
+		"##############################",
+	],
+]
+
+## Salas seladas: a barreira da sombra some quando os vilões da sala caem.
+const SEALS := [
+	[
+		".......................#..",
+		".......................#..",
+		".......................#..",
+		".......................#..",
+		".......................#..",
+		"...........f...........#..",
+		".......................#..",
+		".......................#..",
+		"....t..............t...#..",
+		".......................#..",
+		".........----..........#..",
+		".....v.................#..",
+		"..........................",
+		"....----......----........",
+		"..........................",
+		"........b...O.....w....S..",
+		"##########################",
+		"##########################",
+	],
+	[
+		"...........................#..",
+		"...........................#..",
+		"...........................#..",
+		"...........................#..",
+		"...........................#..",
+		"........f..................#..",
+		"...........................#..",
+		"...........................#..",
+		".......t.............t.....#..",
+		"...........................#..",
+		"...........................#..",
+		"............---............#..",
+		"..............................",
+		"...........b..s...............",
+		".......//#######%%............",
+		".....//###########%%..w..x.S..",
+		"##############################",
+		"##############################",
+	],
+	[
+		".........................#..",
+		".........................#..",
+		".........................#..",
+		".........................#..",
+		".........................#..",
+		".........................#..",
+		".........................#..",
+		"............t............#..",
+		"....t................t...#..",
+		".........................#..",
+		"................s........#..",
+		"..........---..###.......#..",
+		".......b.......###..........",
+		"......###......###..........",
+		"......###......###..........",
+		"......###...w..###...b.v.S..",
+		"############################",
+		"############################",
+	],
+]
+
+## Esquina: a fase dobra 90° em volta do prédio (scripts/fold.gd). Deixe o chão liso em volta do L.
+const CORNER := [
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	".......L........",
+	"################",
+	"################",
+]
+## Ordem das salas de cada fase: c comum · r rampas · e escadas · p portas · g ganchos · s sala selada · L esquina.
+const LAYOUT := ["crpLsgeLcs", "rpcLgseLrgs", "cpgLserLcgps", "pregLscsLgeps"]
+const POOLS := {"c": MIDDLE, "r": RAMPS, "e": LADDERS, "p": DOORS, "s": SEALS, "L": [CORNER]}
 const HOOK_ROOMS := [
 	[{"n": 3, "gap": 6, "rows": [4]}],
 	[{"n": 3, "gap": 7, "rows": [4, 3, 4]}, {"n": 3, "gap": 6, "rows": [4, 4, 3]}],
@@ -162,8 +422,8 @@ static func hook_room(cfg: Dictionary) -> Array:
 	var pit: int = HOOK_EDGE * 2 + gap * (n - 1) + 1
 	var w := HOOK_LEDGE * 2 + pit
 	var rows: Array = []
-	for r in HEIGHT:
-		rows.append("#".repeat(HOOK_LEDGE) + ".".repeat(pit) + "#".repeat(HOOK_LEDGE) if r >= HEIGHT - 2 else ".".repeat(w))
+	for r in 11:
+		rows.append("#".repeat(HOOK_LEDGE) + ".".repeat(pit) + "#".repeat(HOOK_LEDGE) if r >= 9 else ".".repeat(w))
 	rows[4] = _put(_put(rows[4], 2, "t"), w - 3, "t")
 	for i in n:
 		var c: int = HOOK_LEDGE + HOOK_EDGE + gap * i
@@ -173,7 +433,6 @@ static func hook_room(cfg: Dictionary) -> Array:
 			rows[hr + 1] = _put(rows[hr + 1], c + gap / 2, "e")
 	if cfg.get("foe", false):
 		rows[1] = _put(rows[1], w / 2 + 2, "f")
-	rows[HEIGHT - 3] = _put(rows[HEIGHT - 3], w - 4, "H")
 	return rows
 
 
@@ -196,39 +455,64 @@ const FINAL := [
 ]
 
 
-## Monta a tentativa: início + salas sorteadas (às vezes espelhadas) com os desafios de gancho no meio + arena final.
+## Monta a tentativa: início + as salas de LAYOUT (sorteadas em cada grupo, às vezes espelhadas) + arena final.
+## Devolve também "rooms": [tipo, primeira coluna, coluna depois da última] de cada sala.
 static func make_run(rng: RandomNumberGenerator, phase := 1) -> Dictionary:
 	var lv := clampi(phase, 1, 4) - 1
-	var pool: Array = range(MIDDLE.size())
-	for i in range(pool.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp = pool[i]
-		pool[i] = pool[j]
-		pool[j] = tmp
-	var rooms: Array = [START]
-	var count: int = MIDDLE_COUNT[lv]
-	var hooks: Array = HOOK_ROOMS[lv]
-	for i in count:
-		for k in hooks.size():
-			# desafios espalhados por igual entre as salas
-			if i == (k + 1) * count / (hooks.size() + 1):
-				rooms.append(hook_room(hooks[k]))
-		var tpl: Array = MIDDLE[pool[i % pool.size()]]
-		if rng.randf() < 0.5:
+	var bags := {}
+	var hooks := 0
+	var rooms: Array = [["i", _fit(START)]]
+	for k in String(LAYOUT[lv]):
+		if k == "g":
+			rooms.append([k, _fit(hook_room(HOOK_ROOMS[lv][hooks % HOOK_ROOMS[lv].size()]))])
+			hooks += 1
+			continue
+		if bags.get(k, []).is_empty():
+			bags[k] = _shuffled(POOLS[k], rng)
+		var tpl: Array = bags[k].pop_back()
+		if k in "cr" and rng.randf() < 0.5:
 			tpl = _mirror(tpl)
-		rooms.append(_sprinkle(tpl, rng))
-	var final_col := 1
+		if k == "c":
+			tpl = _sprinkle(tpl, rng)
+		rooms.append([k, _fit(tpl)])
+	var last: Array = rooms[-1][1]
+	last[HEIGHT - 3] = _put(last[HEIGHT - 3], _width(last) - 1, "H")      # fonte de néctar antes do chefe
+	rooms.append(["f", _fit(FINAL)])
+	return _join(rooms)
+
+
+static func _shuffled(list: Array, rng: RandomNumberGenerator) -> Array:
+	var out := list.duplicate()
+	for i in range(out.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = out[i]
+		out[i] = out[j]
+		out[j] = tmp
+	return out
+
+
+## Completa com ar em cima até HEIGHT linhas.
+static func _fit(room: Array) -> Array:
+	var out := room.duplicate()
+	while out.size() < HEIGHT:
+		out.push_front("")
+	return out
+
+
+static func _join(rooms: Array) -> Dictionary:
+	var spans: Array = []
+	var col := 1
 	for room in rooms:
-		final_col += _width(room)
-	rooms.append(FINAL)
+		var w := _width(room[1])
+		spans.append([room[0], col, col + w])
+		col += w
 	var grid: Array = []
 	for r in HEIGHT:
 		var line := "#"
 		for room in rooms:
-			line += _row(room, r)
-		line += "#"
-		grid.append(line)
-	return {"grid": grid, "final_col": final_col}
+			line += _row(room[1], r)
+		grid.append(line + "#")
+	return {"grid": grid, "final_col": spans[-1][1], "rooms": spans}
 
 
 static func _width(room: Array) -> int:
@@ -252,7 +536,7 @@ static func _mirror(room: Array) -> Array:
 		var s: String = line
 		var rev := ""
 		for i in range(s.length() - 1, -1, -1):
-			rev += s[i]
+			rev += {"/": "%", "%": "/"}.get(s[i], s[i])
 		out.append(rev)
 	return out
 
@@ -264,7 +548,7 @@ static func _sprinkle(room: Array, rng: RandomNumberGenerator) -> Array:
 		var s: String = line
 		var chars := ""
 		for ch in s:
-			if (ch == "b" or ch == "f") and rng.randf() < 0.2:
+			if ch == "H" or (ch == "b" or ch == "f") and rng.randf() < 0.2:
 				chars += "."
 			else:
 				chars += ch
@@ -399,6 +683,49 @@ const TUTORIAL := [
 		"##################",
 	],
 	[
+		"..........................",
+		"..........................",
+		"..........................",
+		"..........................",
+		"..............t...........",
+		"............-+---.........",
+		".............|..####......",
+		".............|..####......",
+		".............|..####......",
+		".............|..####......",
+		"....t........|..####..t...",
+		".....//%%....|..####......",
+		"..m//####%%..|..####......",
+		"##########################",
+		"##########################",
+	],
+	[
+		"........#.........",
+		"........#.........",
+		"........#.........",
+		"........#.........",
+		"....t...#....t....",
+		"........#.........",
+		"..................",
+		"..................",
+		"..n.....p..b......",
+		"##################",
+		"##################",
+	],
+	[
+		"................",
+		"................",
+		"................",
+		"................",
+		"....t......t....",
+		"................",
+		"................",
+		"................",
+		"..q...J....d....",
+		"################",
+		"################",
+	],
+	[
 		"..............................",
 		"..............................",
 		"..............................",
@@ -428,10 +755,9 @@ const TUTORIAL := [
 
 
 static func make_tutorial() -> Dictionary:
-	var rows: Array = []
-	for r in HEIGHT:
-		var line := "#"
-		for seg in TUTORIAL:
-			line += String(seg[r])
-		rows.append(line + "#")
-	return {"grid": rows, "final_col": 99999}
+	var rooms: Array = []
+	for seg in TUTORIAL:
+		rooms.append(["t", _fit(seg)])
+	var run := _join(rooms)
+	run["final_col"] = 99999
+	return run

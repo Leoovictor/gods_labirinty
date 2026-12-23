@@ -1,51 +1,19 @@
 extends Control
-## MAPA DA TERRA DOS ORIXÁS (só o Capítulo 1; o 2 será no Brasil e o último, o caminho para o Olimpo): Zeus anda pela estrada entre as fases (←/→), Enter entra na fase,
-## Tab abre a seleção de heróis, Esc volta à tela inicial. A arte do mapa foi gerada com o ChatGPT (art_src/ui).
+## TELA DO MAPA: o herói anda livre pelo mundo (map_world.gd) e entra nas fases com E/Enter.
+## Tab abre a seleção de heróis, B as relíquias, L (ou a tenda) a loja, Esc volta à tela inicial.
 
 const Art = preload("res://scripts/art.gd")
 const Data = preload("res://scripts/data.gd")
 const Ui = preload("res://scripts/ui.gd")
-
-## Pontos na arte do mapa (fração da imagem). 0 = encruzilhada onde Zeus chegou; 1..4 = fases.
-const NODES_CH3 := [Vector2(0.138, 0.893), Vector2(0.60, 0.84), Vector2(0.598, 0.51), Vector2(0.646, 0.234), Vector2(0.885, 0.20)]
-## Curvas da estrada entre o nó i e o i+1.
-const ROAD_CH3 := [
-	[Vector2(0.287, 0.84), Vector2(0.49, 0.85)],
-	# 1 → 2: volta pela estrada de baixo até a bifurcação e sobe pela trilha até a forja (não corta o labirinto)
-	[Vector2(0.52, 0.85), Vector2(0.40, 0.845), Vector2(0.305, 0.815), Vector2(0.315, 0.75), Vector2(0.35, 0.70),
-	 Vector2(0.365, 0.64), Vector2(0.375, 0.585), Vector2(0.41, 0.535), Vector2(0.46, 0.51)],
-	[Vector2(0.62, 0.36), Vector2(0.70, 0.30)],
-	[Vector2(0.78, 0.21)],
-]
-## Capítulo 1 (world_map_brasil): samaúma da chegada → Mata dos Ecos (fogueira) → Rio Encantado → Clareira da Lua → Morada do Trovão.
-const NODES_CH1 := [Vector2(0.125, 0.885), Vector2(0.59, 0.85), Vector2(0.52, 0.545), Vector2(0.58, 0.245), Vector2(0.865, 0.24)]
-const ROAD_CH1 := [
-	[Vector2(0.21, 0.87), Vector2(0.30, 0.845), Vector2(0.37, 0.80), Vector2(0.42, 0.775), Vector2(0.49, 0.82)],
-	# a fogueira do Curupira fica fora da estrada: volta até a estrada e sobe até o rio
-	[Vector2(0.49, 0.82), Vector2(0.42, 0.75), Vector2(0.41, 0.69), Vector2(0.43, 0.63), Vector2(0.465, 0.585)],
-	[Vector2(0.45, 0.56), Vector2(0.38, 0.51), Vector2(0.37, 0.45), Vector2(0.39, 0.39), Vector2(0.385, 0.34), Vector2(0.43, 0.295), Vector2(0.50, 0.275)],
-	[Vector2(0.62, 0.29), Vector2(0.68, 0.29), Vector2(0.74, 0.26), Vector2(0.77, 0.22)],
-]
-var NODES: Array = NODES_CH3 if Data.CURRENT_CHAPTER == 3 else NODES_CH1
-var ROAD: Array = ROAD_CH3 if Data.CURRENT_CHAPTER == 3 else ROAD_CH1
-
-const WALK_SPEED := 300.0
+const WorldScript = preload("res://scripts/map_world.gd")
 
 var state
 var t := 0.0
 var auto := false
 var auto_t := 0.0
+var tour := 0
 
-var map_rect: TextureRect
-var walker: TextureRect
-var walk_frames: Array
-var idle_frames: Array
-var path: Array = []
-var target_node := 0
-var trail: Control             # pontinhos marcando a estrada entre as fases
-var trail_dots: Array = []     # [posição, segmento, fração no segmento]
-var facing := 1.0
-var badges: Array = []
+var world                      # map_world.gd
 var info_title: Label
 var info_god: Label
 var info_hint: Label
@@ -79,11 +47,8 @@ func _ready() -> void:
 	Som.music("map")
 	auto = "--autoplay" in OS.get_cmdline_user_args()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	walk_frames = Art.frames("zeus_map_walk")
-	idle_frames = Art.frames("zeus_map_idle")
-	target_node = state.map_node
 	_build()
-	walker.position = _node_pos(state.map_node) - walker.size * Vector2(0.5, 0.92)
+	world.place(state.map_node)
 	_refresh()
 	_arrival_news()
 	if "--select" in OS.get_cmdline_user_args():
@@ -104,50 +69,15 @@ func _ready() -> void:
 		_open_shop()
 
 
-func _px(frac: Vector2) -> Vector2:
-	return frac * Vector2(1280, 720)
-
-
-func _node_pos(i: int) -> Vector2:
-	return _px(NODES[i])
-
-
 func _build() -> void:
-	var map_name := "world_map" if Data.CURRENT_CHAPTER == 3 or not ResourceLoader.exists("res://assets/world_map_brasil.png") else "world_map_brasil"
-	map_rect = Ui.pixel_rect(Art.tex(map_name))
-	map_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	map_rect.stretch_mode = TextureRect.STRETCH_SCALE
-	add_child(map_rect)
-	add_child(Ui.vignette(0.7))
+	if "--tour" in OS.get_cmdline_user_args():
+		state.rescued = Data.PHASES.slice(0, 3).map(func(ph): return ph["god"])
+		state.map_node = 0
+	world = WorldScript.new()
+	add_child(world)
+	world.setup(self)
+	add_child(Ui.vignette(0.55))
 	add_child(Ui.embers(Color("#b89cff"), 40))
-
-	for i in range(0, NODES.size()):
-		var b := Ui.pixel_rect(null)
-		b.size = Vector2(66, 66)
-		b.pivot_offset = Vector2(33, 33)
-		b.position = _node_pos(i) - Vector2(33, 98)
-		add_child(b)
-		var num := Ui.label(18, Ui.CREAM, 6)
-		num.text = str(i) if i > 0 else "Treino"
-		num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		num.size = Vector2(66, 24)
-		num.clip_text = false
-		num.position = Vector2(0, 66)
-		b.add_child(num)
-		badges.append(b)
-
-	trail = Control.new()
-	trail.set_anchors_preset(Control.PRESET_FULL_RECT)
-	trail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	trail.draw.connect(_draw_trail)
-	add_child(trail)
-	move_child(trail, badges[0].get_index())      # pontos ficam embaixo dos medalhões
-	_build_trail()
-
-	walker = Ui.pixel_rect(idle_frames[0])
-	walker.size = Vector2(120, 120)
-	walker.pivot_offset = Vector2(60, 110)
-	add_child(walker)
 
 	# Barra do topo: deuses libertados, dracmas, vidas.
 	var top := Ui.panel(Color(Ui.INDIGO, 0.85), Ui.BRONZE, 2)
@@ -165,9 +95,10 @@ func _build() -> void:
 		lt.custom_minimum_size = Vector2(34, 30)
 		lives_box.add_child(lt)
 
-	# Cartão da fase no canto inferior direito (rio e aldeia): não cobre a estrada nem as fases.
+	# Cartão da fase no canto inferior direito.
 	var info := Ui.panel(Color(Ui.NIGHT, 0.93), Ui.BRONZE)
 	Ui.place(info, 1.0, 1.0, -452, -212, -16, -16)
+	info.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(info)
 	var iv := VBoxContainer.new()
 	iv.add_theme_constant_override("separation", 3)
@@ -217,15 +148,7 @@ func _build() -> void:
 
 
 func _refresh() -> void:
-	for i in badges.size():
-		var p := i
-		var b: TextureRect = badges[i]
-		if state.phase_done(p):
-			b.texture = Art.tex("stage_badge_done")
-		elif state.phase_unlocked(p):
-			b.texture = Art.tex("stage_badge_current")
-		else:
-			b.texture = Art.tex("stage_badge_locked")
+	world.refresh()
 	top_label.text = "Deuses libertados %d/4   ·   Energia %d   ·   Vidas" % [state.rescued.size(), state.energia]
 	while lives_box.get_child_count() < state.max_lives():   # Fio das Moiras: mais um coração
 		var lt := Ui.pixel_rect(Art.tex("life_full"))
@@ -233,11 +156,21 @@ func _refresh() -> void:
 		lives_box.add_child(lt)
 	for i in lives_box.get_child_count():
 		(lives_box.get_child(i) as TextureRect).texture = Art.tex("life_full" if i < state.lives else "life_empty")
-	var n: int = target_node
-	if n == 0:
-		info_title.text = "Fase 0 · Treino na Encruzilhada"
-		info_god.text = "Aos pés do grande iroko, onde Zeus chegou. O Oráculo ensina os comandos%s." % (" (concluído)" if state.tutorial_done else "")
-		info_hint.text = "Enter · treinar   ·   → seguir   ·   Esc · tela inicial"
+	var walk_hint := "WASD ou setas · andar   ·   Esc · tela inicial"
+	var n: int = -1 if world.near == null else int(world.near["id"])
+	if n < 0:
+		var nxt := next_phase()
+		info_title.text = "Capítulo %d" % Data.CURRENT_CHAPTER
+		info_god.text = "Todos os deuses daqui estão livres. Explore à vontade." if nxt < 0 else ("A seta dourada aponta o caminho: %s." % ("o treino do Oráculo" if nxt == 0 else "Fase %d, %s" % [nxt, Data.PHASES[nxt - 1]["name"]]))
+		info_hint.text = walk_hint
+	elif n == 5:
+		info_title.text = "Tenda do Oráculo"
+		info_god.text = "Troque a energia das sombras por melhorias que ficam para sempre."
+		info_hint.text = "E · entrar na loja   ·   " + walk_hint
+	elif n == 0:
+		info_title.text = "Fase 0 · Treino"
+		info_god.text = "Aos pés da grande %s, onde Zeus chegou. O Oráculo ensina os comandos%s." % ["árvore do iroko" if Data.CURRENT_CHAPTER == 3 else "samaúma", " (concluído)" if state.tutorial_done else ""]
+		info_hint.text = "E · treinar   ·   " + walk_hint
 	else:
 		var ph: Dictionary = Data.PHASES[n - 1]
 		var god: String = ph["god"]
@@ -245,24 +178,25 @@ func _refresh() -> void:
 		if state.phase_done(n):
 			info_god.text = "%s está livre. Presente: %s" % [Data.NAMES[god], Data.GODS[god]["gift"]]
 			info_god.text += "\nRecorde: %d pontos" % state.best_score(n)
-			info_hint.text = "Enter · jogar de novo  ·  ←/→ andar  ·  Esc · tela inicial"
+			info_hint.text = "E · jogar de novo   ·   " + walk_hint
 		else:
 			info_god.text = "%s, %s, está preso aqui." % [Data.NAMES[god], Data.GODS[god]["title"]]
-			info_hint.text = "Enter · entrar na fase  ·  ←/→ andar  ·  Esc · tela inicial"
+			info_hint.text = "E · entrar na fase   ·   " + walk_hint
 	hero_name.text = Data.HEROES[state.hero]["name"]
 
 
 func _arrival_news() -> void:
 	if state.rescued.size() >= 4:
-		_banner("CAPÍTULO 1 COMPLETO")
+		_banner("CAPÍTULO %d COMPLETO" % Data.CURRENT_CHAPTER)
 		_toast("Os dois panteões estão unidos. Jogue de novo qualquer fase ou troque de herói.")
 	elif state.map_node == 0 and not state.tutorial_done:
-		_toast("Comece pelo treino: aperte Enter. Ou siga pela estrada (→).")
+		_toast("Comece pelo treino: aperte E. Ou ande por onde quiser.")
 	elif state.map_node == 0 and state.rescued.is_empty():
-		_toast("Treino concluído! Siga pela estrada (→) até a Fase 1.")
+		_toast("Treino concluído! Siga a seta dourada até a Fase 1.")
 	elif state.map_node > 0 and state.map_node < Data.PHASES.size() and state.phase_done(state.map_node):
 		var nxt: int = state.map_node + 1
 		_banner("NOVA FASE LIBERADA")
+		world.wither(nxt)
 		var hero_msg := ""
 		var god: String = Data.PHASES[state.map_node - 1]["god"]
 		if Data.HEROES.has(god):
@@ -290,26 +224,36 @@ func _toast(text: String) -> void:
 
 # ---------------------------------------------------------------- Andar
 
-func _go(dir: int) -> void:
-	var to: int = target_node + dir
-	if to < 0 or to >= NODES.size():
-		return
-	if dir > 0 and not state.phase_unlocked(to):
-		_toast("Liberte %s antes de seguir." % Data.NAMES[Data.PHASES[to - 2]["god"]])
-		return
-	var pts: Array = ROAD[mini(target_node, to)].duplicate()
-	if dir < 0:
-		pts.reverse()
-	for p in pts:
-		path.append(_px(p))
-	path.append(_node_pos(to))
-	target_node = to
-	state.map_node = to
+## Próxima fase liberada e ainda não vencida (-1 se não houver).
+func next_phase() -> int:
+	for p in range(0, Data.PHASES.size() + 1):
+		if state.phase_unlocked(p) and not state.phase_done(p) and (p > 0 or state.rescued.is_empty()):
+			return p
+	return -1
+
+
+## Chamado pelo mundo quando o herói chega perto (ou sai de perto) de um lugar.
+func near_changed(spot) -> void:
+	if spot != null:
+		Som.play("ui_move", -6.0)
+		if spot["id"] < 5:
+			state.map_node = spot["id"]
 	_refresh()
 
 
-func _enter_phase() -> void:
-	state.phase = target_node
+func _use_spot() -> void:
+	var n: int = world.near["id"]
+	if n == 5:
+		Som.play("ui_confirm")
+		_open_shop()
+	elif state.phase_unlocked(n):
+		Som.play("ui_confirm")
+		_enter_phase(n)
+
+
+func _enter_phase(n: int) -> void:
+	state.phase = n
+	state.map_node = n
 	state.run_count = 0
 	set_process(false)
 	Ui.fade_to(self, "res://main.tscn")
@@ -317,29 +261,9 @@ func _enter_phase() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	var feet := walker.position + walker.size * Vector2(0.5, 0.92)
-	if not path.is_empty():
-		var goal: Vector2 = path[0]
-		var d := goal - feet
-		if absf(d.x) > 1.0:
-			facing = signf(d.x)
-		var step := WALK_SPEED * delta
-		if d.length() <= step:
-			feet = goal
-			path.pop_front()
-		else:
-			feet += d.normalized() * step
-		walker.position = feet - walker.size * Vector2(0.5, 0.92)
-		walker.texture = walk_frames[int(t * 10.0) % walk_frames.size()]
-	else:
-		walker.texture = idle_frames[int(t * 5.0) % idle_frames.size()]
-	walker.flip_h = facing < 0.0
-	for i in badges.size():
-		var b: TextureRect = badges[i]
-		var cur: bool = state.phase_unlocked(i) and not state.phase_done(i)
-		b.scale = Vector2.ONE * (1.0 + (0.08 * sin(t * 5.0) if cur else 0.0))
-	trail.queue_redraw()
 	hero_pic.texture = Art.tex("%s_%02d" % [Data.PORTRAITS[state.hero], int(t * 5.0) % 4 + 1])
+	var menu := select_open or build_open or shop_open
+	world.step(delta, Vector2.ZERO if menu or auto else Input.get_vector("move_left", "move_right", "move_up", "move_down"))
 
 	if select_open:
 		_process_select()
@@ -353,14 +277,8 @@ func _process(delta: float) -> void:
 	if auto:
 		_auto(delta)
 		return
-	if not path.is_empty():
-		return
-	if Input.is_action_just_pressed("move_right") or Input.is_action_just_pressed("move_up"):
-		Som.play("ui_move")
-		_go(1)
-	elif Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("move_down"):
-		Som.play("ui_move")
-		_go(-1)
+	if world.near != null and (Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("confirm")):
+		_use_spot()
 	elif Input.is_action_just_pressed("heroes"):
 		Som.play("ui_confirm")
 		_open_select()
@@ -370,9 +288,6 @@ func _process(delta: float) -> void:
 	elif Input.is_action_just_pressed("shop"):
 		Som.play("ui_confirm")
 		_open_shop()
-	elif Input.is_action_just_pressed("confirm"):
-		Som.play("ui_confirm")
-		_enter_phase()
 	elif Input.is_action_just_pressed("cancel"):
 		Som.play("ui_back")
 		set_process(false)
@@ -382,18 +297,23 @@ func _process(delta: float) -> void:
 ## Piloto automático (testes): anda até a próxima fase ainda presa e entra.
 func _auto(delta: float) -> void:
 	auto_t += delta
-	if auto_t < 1.5 or not path.is_empty():
+	if auto_t < 1.5 or not world.route.is_empty():
 		return
-	for p in range(0, NODES.size()):
-		if state.phase_unlocked(p) and not state.phase_done(p):
-			if target_node < p:
-				_go(1)
-			elif target_node > p:
-				_go(-1)
-			else:
-				_enter_phase()
-			auto_t = 1.0
-			return
+	if "--tour" in OS.get_cmdline_user_args():       # teste: visita todos os lugares com tudo liberado
+		if world.near != null and int(world.near["id"]) == tour:
+			print("MAPA visitou %d em %.1fs" % [tour, auto_t])
+			tour += 1
+		if tour < world.spots.size():
+			world.walk_to(tour)
+		return
+	var p := next_phase()
+	if p < 0:
+		return
+	if world.near != null and int(world.near["id"]) == p:
+		print("MAPA chegou na fase %d em %.1fs" % [p, auto_t])
+		_enter_phase(p)
+	else:
+		world.walk_to(p)
 
 
 # ---------------------------------------------------------------- Seleção de heróis
@@ -765,8 +685,6 @@ func _update_shop() -> void:
 		var costs: Array = Data.SHOP[id]["cost"]
 		var lvl := ""
 		match id:
-			"nectar":
-				lvl = "Bolsa %d/%d" % [state.potions, Data.MAX_POTIONS]
 			"bau":
 				lvl = "Relíquias: %d/%d" % [state.relics.size(), Data.RELIC_ORDER.size()]
 			_:
@@ -822,63 +740,3 @@ func _process_shop() -> void:
 		Som.play("ui_back")
 		shop_open = false
 		shop_root.visible = false
-
-
-# ---------------------------------------------------------------- Pontos da estrada
-
-const DOT_GAP := 24.0
-
-
-## Distribui pontos a cada DOT_GAP px ao longo da mesma linha que Zeus percorre (nó → curvas → nó).
-func _build_trail() -> void:
-	trail_dots.clear()
-	for seg in ROAD.size():
-		var pts: Array = [_node_pos(seg)]
-		for p in ROAD[seg]:
-			pts.append(_px(p))
-		pts.append(_node_pos(seg + 1))
-		var total := 0.0
-		for k in range(1, pts.size()):
-			total += (pts[k] as Vector2).distance_to(pts[k - 1])
-		var n := maxi(2, int(total / DOT_GAP))
-		for j in range(1, n):          # sem os pontos em cima dos medalhões
-			var want := total * j / n
-			var acc := 0.0
-			for k in range(1, pts.size()):
-				var a: Vector2 = pts[k - 1]
-				var b: Vector2 = pts[k]
-				var l := a.distance_to(b)
-				if acc + l >= want:
-					var at := a.lerp(b, (want - acc) / l)
-					var dup := false
-					for o in trail_dots:          # trecho de estrada compartilhado: não repete os pontos
-						if (o[0] as Vector2).distance_to(at) < DOT_GAP * 0.6:
-							dup = true
-							break
-					if not dup:
-						trail_dots.append([at, seg, float(j) / n])
-					break
-				acc += l
-
-
-func _draw_trail() -> void:
-	for d in trail_dots:
-		var pos: Vector2 = d[0]
-		var seg: int = d[1]
-		var f: float = d[2]
-		var open: bool = state.phase_unlocked(seg + 1)
-		var walked: bool = state.phase_done(seg + 1)       # a fase no fim deste trecho já foi vencida
-		var col: Color
-		var r := 4.0
-		if not open:
-			col = Color(0.55, 0.55, 0.65, 0.55)          # caminho trancado: pedrinhas apagadas
-			r = 3.0
-		elif walked:
-			col = Color("#e7d4ac")                        # já percorrido
-		else:
-			# próximo caminho: dourado com um brilho que corre em direção à fase
-			var wave := 0.5 + 0.5 * sin(t * 5.0 - f * 9.0)
-			col = Color("#f4b537").lerp(Color("#fff6c8"), wave)
-			r = 4.0 + 1.2 * wave
-		trail.draw_circle(pos + Vector2(0, 1.5), r + 2.5, Color(0.04, 0.03, 0.1, 0.75 if open else 0.35))
-		trail.draw_circle(pos, r, col)

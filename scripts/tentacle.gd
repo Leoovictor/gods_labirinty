@@ -10,6 +10,7 @@ const REACH_UP := 6.0          # altura máxima (peito do herói) que o bote alc
 const HOLD_TIME := 1.35
 const SQUEEZES := 3
 
+var ledges := Vector2.ZERO     # beiradas com chão (num abismo largo, longe da zona de ataque)
 var pit := Vector2.ZERO        # beiradas esquerda e direita do fosso (x)
 var rise := 0.0                # 0 escondido .. 1 em pé
 var art := {}
@@ -173,8 +174,8 @@ func _let_go(pl) -> void:
 	if pl.grabbed_by == self and not pl.dead:
 		# joga na beirada de onde o herói veio
 		var left: bool = pl.safe_pos.x < home.x
-		var x := pit.x - 1.3 if left else pit.y + 1.3
-		pl.throw_to(Vector3(x, game._floor_below(int(floor(x)), 5), 0.0))
+		var x := ledges.x - 1.3 if left else ledges.y + 1.3
+		pl.throw_to(Vector3(x, game._floor_below(int(floor(x)), game.H - 6), 0.0))
 		if "--hooklog" in OS.get_cmdline_user_args():
 			print("TENTACULO soltou em x=%.1f vida=%d" % [x, pl.hp])
 	state = "hidden"

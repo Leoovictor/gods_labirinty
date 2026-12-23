@@ -6,6 +6,7 @@ extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Weapons = preload("res://scripts/weapons.gd")
 
 const GROUND_ACCEL := 70.0
 const AIR_ACCEL := 45.0
@@ -17,10 +18,8 @@ const JUMP_BUFFER := 0.13
 const DASH_SPEED := 20.0
 const DASH_TIME := 0.16
 const DASH_COOLDOWN := 0.5
-const BOLT_COOLDOWN := 1.1
-const COMBO_DAMAGE := [12, 15, 26]
-const ATTACK_TIME := [0.26, 0.26, 0.4]
-const ATTACK_HIT_AT := [0.06, 0.06, 0.12]
+const CLIMB_SPEED := 5.6
+const DRINK_TIME := 0.6           # beber o frasco leva um instante: levar golpe interrompe (sem gastar a dose)
 const SPECIAL_MAX := 100.0
 const SWING_HAND := 34.0 / 18.0   # altura das mãos no quadro zeus_pf_swing
 const PARRY_WINDOW := 0.22      # janela para aparar (s)
@@ -52,7 +51,17 @@ var attack_t := 0.0
 var attack_hit_done := false
 var attack_queued := false
 var combo_reset_t := 0.0
-var bolt_cd := 0.0
+var weapon := "classica"          # arma do golpe atual (Weapons.DATA)
+var queued := ""                  # arma do próximo golpe já pedido
+var cool := [0.0, 0.0]            # recarga de cada espaço (armas à distância)
+var shot_t := 0.0                 # preparando o tiro (puxando o arco)
+var shot_id := ""
+var drink_t := 0.0
+var ladder = null                 # escada em que está subindo
+var ladder_cd := 0.0
+var climb_t := 0.0
+var drop_t := 0.0                 # descendo através da passarela
+var input_lock := 0.0
 var iframes := 0.0
 var hurt_t := 0.0
 var stagger_t := 0.0
@@ -125,6 +134,9 @@ var since_dash := 9.0
 var anim_crouch: Array
 var anim_low: Array
 var anim_parry: Array
+var anim_arm: Array            # poses de mão vazia para as armas (Weapons.POSE)
+var hands: Dictionary = {}     # posição da mão em cada pose (assets/poses.json)
+var held: Sprite3D             # arma na mão
 var anim_slam: Array
 var anim_ride: Array          # dash no chão: Zeus surfando no raio (vazio para quem não tem a arte)
 var anim_cloud: Array         # dash no ar: Zeus montado na nuvem
@@ -152,9 +164,10 @@ func setup(g, pos: Vector3) -> void:
 	position = pos
 	safe_pos = pos
 	collision_layer = 2
-	collision_mask = 9          # 1 = pedra, 8 = lajes de mármore
+	collision_mask = 9 | 32     # 1 = pedra, 8 = lajes de mármore, 32 = passarelas (parts.gd)
+	floor_max_angle = deg_to_rad(50.0)
 	axis_lock_linear_z = true
-	floor_snap_length = 0.25
+	floor_snap_length = 0.4
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(0.6, 1.35, 0.5)
@@ -189,6 +202,11 @@ func setup(g, pos: Vector3) -> void:
 		anim_special = [anim_attack[1], anim_attack[2], anim_attack[3], anim_attack[3]]
 	sprite = Art.sprite(anim_idle[0])
 	pivot.add_child(sprite)
+	anim_arm = Art.frames_opt(prefix + "_arm", 8)
+	hands = Weapons.hands(hero_id)
+	held = Art.sprite(Art.tex("weapon_tacape"))
+	held.visible = false
+	pivot.add_child(held)
 
 	# Luz de preenchimento na frente de Zeus: ele lê bem mesmo com as tochas atrás.
 	var fill := OmniLight3D.new()
@@ -237,7 +255,9 @@ func _physics_process(delta: float) -> void:
 		return
 
 	dash_cd -= delta
-	bolt_cd -= delta
+	ladder_cd -= delta
+	drop_t -= delta
+	input_lock -= delta
 	throw_t -= delta
 	special_anim_t -= delta
 	iframes -= delta
@@ -259,8 +279,13 @@ func _physics_process(delta: float) -> void:
 	hook_lock -= delta
 
 	var input_x := Input.get_axis("move_left", "move_right")
-	if stagger_t > 0.0:
+	if stagger_t > 0.0 or game.parts.choosing:
 		input_x = 0.0
+
+	# --- Escadas
+	if ladder != null or _try_ladder():
+		_climb(delta)
+		return
 
 	# --- Abaixar (segurar ↓ no chão): fica parado, área atingível menor.
 	crouching = is_on_floor() and Input.is_action_pressed("move_down") and stagger_t <= 0.0 and charge_t <= 0.0 and lunge_t <= 0.0
@@ -271,7 +296,7 @@ func _physics_process(delta: float) -> void:
 		input_x = 0.0
 
 	# --- Aparar / parry (F): na hora certa, anula o golpe, devolve tiros e atordoa o atacante.
-	if Input.is_action_just_pressed("parry") and parry_cd <= 0.0 and stagger_t <= 0.0 and charge_t <= 0.0:
+	if _pressed("parry") and parry_cd <= 0.0 and stagger_t <= 0.0 and charge_t <= 0.0:
 		parry_t = PARRY_WINDOW
 		parry_cd = PARRY_COOLDOWN
 		attack_step = -1
@@ -293,14 +318,25 @@ func _physics_process(delta: float) -> void:
 	else:
 		coyote_t -= delta
 
-	if Input.is_action_just_pressed("jump"):
+	if _pressed("jump") and Input.is_action_pressed("move_down") and is_on_floor() and game.parts.plank_at(global_position):
+		drop_t = 0.22              # ↓ + Espaço: desce através da passarela
+		global_position.y -= 0.08
+		velocity.y = -3.0
+		jump_buf = 0.0
+		coyote_t = 0.0
+	elif _pressed("jump"):
 		jump_buf = JUMP_BUFFER
 	else:
 		jump_buf -= delta
 
-	# --- Ânfora de néctar (R): cura metade da vida
-	if Input.is_action_just_pressed("potion"):
-		_drink()
+	# --- Frasco de néctar (R): gasta uma dose
+	if _pressed("potion"):
+		_start_drink()
+	if drink_t > 0.0:
+		drink_t -= delta
+		input_x *= 0.35
+		if drink_t <= 0.0:
+			_finish_drink()
 
 	# --- Gancho: Espaço (ou E) no ar, perto da argola, prende; de novo, solta
 	if hook != null:
@@ -317,7 +353,7 @@ func _physics_process(delta: float) -> void:
 	if charge_t > 0.0:
 		_update_charge(delta)
 		return
-	if Input.is_action_just_pressed("special") and stagger_t <= 0.0:
+	if _pressed("special") and stagger_t <= 0.0:
 		if special >= SPECIAL_MAX:
 			_do_special()
 			if charge_t > 0.0:
@@ -326,11 +362,13 @@ func _physics_process(delta: float) -> void:
 			game.hud.toast("Especial carregando: %d%%. Acerte e derrote vilões!" % int(special))
 
 	# --- Dash (atravessa inimigos, invencível durante o dash)
-	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and stagger_t <= 0.0 and (is_on_floor() or air_dashes < (2 if passive_kit == "iansa" else 1)):
+	if _pressed("dash") and dash_cd <= 0.0 and stagger_t <= 0.0 and (is_on_floor() or air_dashes < (2 if passive_kit == "iansa" else 1)):
 		if absf(input_x) > 0.1:
 			facing = 1 if input_x > 0.0 else -1
 		dash_t = DASH_TIME
 		dash_cd = DASH_COOLDOWN
+		drink_t = 0.0
+		shot_t = 0.0
 		Som.play("dash")
 		dash_air = not is_on_floor()
 		if not is_on_floor():
@@ -341,7 +379,7 @@ func _physics_process(delta: float) -> void:
 		dash_hit = []
 		Fx.burst(game.level_root, global_position + Vector3(0, 0.3, 0.2), Color("#e7d4ac"), 8, 2.5, 0.35)
 	if dash_t > 0.0 or since_dash < 0.15:
-		if Input.is_action_just_pressed("attack") and game.state.has_relic("lanca"):
+		if _pressed("attack") and game.state.has_relic("lanca"):
 			_start_lunge()
 			return
 	if dash_t > 0.0:
@@ -359,45 +397,26 @@ func _physics_process(delta: float) -> void:
 		_animate(delta)
 		return
 
-	# --- Combo de 3 golpes
-	if Input.is_action_just_pressed("attack") and stagger_t <= 0.0 and not slam and not is_on_floor() \
-			and Input.is_action_pressed("move_down") and game.state.has_relic("martelo"):
-		_start_slam()
-	elif Input.is_action_just_pressed("attack") and stagger_t <= 0.0 and crouching and attack_step < 0:
-		_start_attack(0, 0.0)
-		low_attack = true
-		velocity.x = facing * 1.5
-	elif Input.is_action_just_pressed("attack") and stagger_t <= 0.0 and not slam:
-		if attack_step < 0:
-			var next := last_step + 1 if combo_reset_t > 0.0 and last_step < 2 else 0
-			_start_attack(next, input_x)
-		else:
-			attack_queued = true
+	# --- Armas: J usa o espaço 1, K o espaço 2 (weapons.gd)
+	for slot in 2:
+		cool[slot] = maxf(0.0, float(cool[slot]) - delta)
+		if _pressed(["attack", "bolt"][slot]) and stagger_t <= 0.0 and not slam and drink_t <= 0.0:
+			_use_weapon(slot, input_x)
 	if attack_step >= 0:
 		attack_t += delta
+		var step := _step()
 		# durante todo o golpe a lâmina rebate bolinhas de poder (não só no instante do acerto)
-		var rr := 1.9 if attack_step == 2 else 1.5
+		var rr := minf(1.9, float(step["reach"]))
 		game.reflect_shots(global_position.x + facing * rr * 0.5, global_position.y + (0.3 if low_attack else 0.8), rr * 0.5 + 0.2, 0.95)
-		if not attack_hit_done and attack_t >= ATTACK_HIT_AT[attack_step]:
+		if not attack_hit_done and attack_t >= float(step["hit"]):
 			attack_hit_done = true
 			_do_hit()
-		if attack_t >= ATTACK_TIME[attack_step]:
-			if attack_queued and attack_step < 2:
-				_start_attack(attack_step + 1, input_x)
-			else:
-				last_step = attack_step if not low_attack else -1
-				combo_reset_t = 0.35
-				attack_step = -1
-				low_attack = false
-
-	# --- Raio à distância (desde o início; dá menos dano que os golpes de perto).
-	# Com o presente de Xangô, recarrega na metade do tempo e acerta mais forte.
-	if Input.is_action_just_pressed("bolt") and bolt_cd <= 0.0 and stagger_t <= 0.0:
-		if true:
-			bolt_cd = BOLT_COOLDOWN * (0.5 if game.state.bolt_unlocked else 1.0)
-			throw_t = 0.25
-			game.spawn_bolt(global_position + Vector3(facing * 0.8, 0.95, 0.1), facing)
-			squash = Vector2(-0.12, 0.08)
+		if attack_t >= float(step["t"]):
+			_end_attack(input_x)
+	if shot_t > 0.0:
+		shot_t -= delta
+		if shot_t <= 0.0:
+			_release_shot()
 
 	# --- Movimento horizontal
 	var target := input_x * run_speed
@@ -413,6 +432,7 @@ func _physics_process(delta: float) -> void:
 	# --- Pulo (buffer + coyote time + altura variável)
 	if jump_buf > 0.0 and coyote_t > 0.0 and stagger_t <= 0.0:
 		velocity.y = JUMP_VELOCITY
+		drink_t = 0.0
 		jump_buf = 0.0
 		coyote_t = 0.0
 		Som.play("jump", -4.0)
@@ -438,15 +458,7 @@ func _physics_process(delta: float) -> void:
 		if glide_fx_t <= 0.0:
 			glide_fx_t = 0.07
 			Fx.dust(game.level_root, global_position + Vector3(-facing * 0.2, -0.05, 0.2), 4, 1.4, Color("#c9d4ff"), -0.6)
-	# Paz Interior (Oxalá): regenera fora de perigo
 	since_hurt += delta
-	if passive_kit == "oxala" and since_hurt > 4.0 and hp < max_hp:
-		regen_t += delta
-		if regen_t >= 1.5:
-			regen_t = 0.0
-			hp = mini(max_hp, hp + 2)
-			Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.3), hero_color.lightened(0.5), 6, 1.5, 0.5)
-
 	var g := GRAVITY
 	if attack_step >= 0 and not is_on_floor() and velocity.y < 0.0:
 		g *= 0.45
@@ -475,6 +487,37 @@ func _physics_process(delta: float) -> void:
 	_animate(delta)
 
 
+# ---------------------------------------------------------------- Armas
+
+func _pressed(action: String) -> bool:
+	return Input.is_action_just_pressed(action) and input_lock <= 0.0 and not game.parts.choosing
+
+
+func _step() -> Dictionary:
+	return Weapons.DATA[weapon]["steps"][attack_step]
+
+
+func _use_weapon(slot: int, input_x: float) -> void:
+	var id: String = game.state.weapons[slot]
+	var w: Dictionary = Weapons.DATA[id]
+	if w["kind"] != "combo":
+		_shoot(slot, id, w)
+	elif not is_on_floor() and Input.is_action_pressed("move_down") and game.state.has_relic("martelo"):
+		_start_slam()
+	elif attack_step >= 0:
+		attack_queued = true
+		queued = id
+	elif crouching:
+		weapon = "classica"
+		_start_attack(0, 0.0)
+		low_attack = true
+		velocity.x = facing * 1.5
+	else:
+		var next := last_step + 1 if id == weapon and combo_reset_t > 0.0 and last_step < w["steps"].size() - 1 else 0
+		weapon = id
+		_start_attack(next, input_x)
+
+
 func _start_attack(step: int, input_x: float) -> void:
 	low_attack = false
 	attack_step = step
@@ -483,41 +526,171 @@ func _start_attack(step: int, input_x: float) -> void:
 	attack_queued = false
 	if absf(input_x) > 0.1:
 		facing = 1 if input_x > 0.0 else -1
-	velocity.x = facing * (3.5 if step < 2 else 7.0)
+	var s := _step()
+	velocity.x = facing * float(s.get("step", 7.0 if s.get("heavy", false) else 3.5))
 	squash = Vector2(0.12, -0.06)
-	Som.play("swing%d" % (step + 1), -2.0, 0.08, 0.85 if hero_id in ["ogum", "xango", "tupa"] else (1.15 if hero_id == "curupira" else 1.0))
+	var pitch := 0.85 if hero_id in ["ogum", "xango", "tupa"] else (1.15 if hero_id == "curupira" else 1.0)
+	if not Weapons.DATA[weapon].get("own", false):
+		pitch = clampf(0.3 / float(s["t"]), 0.6, 1.5)
+	Som.play("swing%d" % (step % 3 + 1), -2.0, 0.08, pitch)
+
+
+func _end_attack(input_x: float) -> void:
+	var last: bool = attack_step >= Weapons.DATA[weapon]["steps"].size() - 1
+	if attack_queued and (queued != weapon or not last):
+		var next := attack_step + 1 if queued == weapon else 0
+		weapon = queued
+		_start_attack(next, input_x)
+		return
+	last_step = attack_step if not low_attack else -1
+	combo_reset_t = 0.35
+	attack_step = -1
+	low_attack = false
 
 
 func _do_hit() -> void:
-	var dmg := int((10 if low_attack else COMBO_DAMAGE[attack_step]) * dmg_mult)
-	var heavy := attack_step == 2
-	var reach := 1.9 if heavy else (1.7 if low_attack else 1.5)
+	var w: Dictionary = Weapons.DATA[weapon]
+	var s := _step()
+	var heavy: bool = s.get("heavy", false) and not low_attack
+	var dmg := int((10 if low_attack else int(s["dmg"])) * dmg_mult)
+	var reach := 1.7 if low_attack else float(s["reach"])
+	var ry: float = s.get("tall", 0.85)
 	var cx := global_position.x + facing * reach * 0.5
 	var cy := global_position.y + (0.3 if low_attack else 0.7)
-	var hit_any := false
-	for e in game.enemies.duplicate():
+	var targets: Array = []
+	for e in game.enemies:
 		if not is_instance_valid(e) or e.dead:
 			continue
 		var c: Vector2 = e.center()
-		if absf(c.x - cx) < reach * 0.5 + 0.1 + e.half.x and absf(c.y - cy) < 0.85 + e.half.y:
-			var crit := randf() < 0.15
-			var amount := int(dmg * (1.6 if crit else 1.0) * randf_range(0.9, 1.1))
-			e.take_hit(amount, float(facing), heavy, crit)
-			if game.state.has_relic("brasa") and is_instance_valid(e) and not e.dead:
-				e.ignite(3.0)
-			add_special(4.0 if heavy else 2.5)
-			hit_any = true
-	if game.hit_breakables(cx, cy, reach * 0.5 + 0.1, 0.85):
+		if absf(c.x - cx) < reach * 0.5 + 0.1 + e.half.x and absf(c.y - cy) < ry + e.half.y:
+			targets.append(e)
+	var any_crit := false
+	for e in targets:
+		var crit := randf() < 0.15
+		match String(w.get("crit", "")):
+			"tip":
+				crit = absf(e.center().x - global_position.x) - e.half.x > reach * 0.55
+			"back":
+				crit = e.dazed_t > 0.0 or e.stun > 0.25 or (e.facing == facing and e.kind != "portal")
+			"crowd":
+				crit = targets.size() > 1
+		any_crit = any_crit or crit
+		e.take_hit(int(dmg * (1.6 if crit else 1.0) * randf_range(0.9, 1.1)), float(facing), heavy, crit)
+		if is_instance_valid(e) and not e.dead and s.has("stun") and e.kind != "boss" and e.kind != "portal":
+			e.stun = maxf(e.stun, float(s["stun"]))
+		weapon_landed(e, heavy)
+	var hit_any: bool = not targets.is_empty()
+	if game.hit_breakables(cx, cy, reach * 0.5 + 0.1, ry, int(w.get("power", 1))):
 		hit_any = true
+	_weapon_fx(w, s, reach)
+	if heavy and attack_step == w["steps"].size() - 1 and game.state.has_relic("oxe"):
+		game.spawn_wave(global_position + Vector3(facing * 0.8, 0.0, 0.0), facing, int(18 * dmg_mult))
+	if s.has("quake") and is_on_floor():
+		game.shake = maxf(game.shake, float(s["quake"]))
+		Fx.dust(game.level_root, global_position + Vector3(facing * 1.6, 0.1, 0.3), 18, 4.5, Color("#d9c7a0"), 0.25)
+	if hit_any:
+		game.hitstop(0.09 if heavy or any_crit else 0.05)
+		game.shake = maxf(game.shake, 0.45 if heavy else 0.25)
+
+
+## Efeitos comuns a toda arma que acerta (relíquias e barra de especial).
+func weapon_landed(e, heavy: bool) -> void:
+	if game.state.has_relic("brasa") and is_instance_valid(e) and not e.dead:
+		e.ignite(3.0)
+	add_special(4.0 if heavy else 2.5)
+
+
+func _weapon_fx(w: Dictionary, s: Dictionary, reach: float) -> void:
+	var at := global_position + Vector3(facing * 0.2, 0.8, 0.35)
 	if low_attack:
 		game.spawn_hero_slash(hero_id, global_position + Vector3(facing * 0.3, 0.3, 0.35), facing, 0, 0.8)
+	elif w.get("own", false):
+		game.spawn_hero_slash(hero_id, at, facing, attack_step)
+	elif weapon == "chicote":
+		var tip := global_position + Vector3(facing * reach, 0.95, 0.4)
+		Fx.burst(game.level_root, tip, Color("#fff6b0"), 12, 4.0, 0.25)
+		Fx.flash_light(game.level_root, tip, Color("#e8ff9a"), 2.5, 3.0, 0.12)
+		Som.play("parry", -10.0, 0.05, 1.7)
+	elif float(s["reach"]) >= 2.8:
+		game.thrust_fx(at, facing, reach, Color(w["color"]))
 	else:
-		game.spawn_hero_slash(hero_id, global_position + Vector3(facing * 0.2, 0.8, 0.35), facing, attack_step)
-	if heavy and game.state.has_relic("oxe"):
-		game.spawn_wave(global_position + Vector3(facing * 0.8, 0.0, 0.0), facing, int(18 * dmg_mult))
-	if hit_any:
-		game.hitstop(0.09 if heavy else 0.05)
-		game.shake = maxf(game.shake, 0.45 if heavy else 0.25)
+		game.spawn_slash(at, facing, attack_step % 2 if not s.get("heavy", false) else 2, Color(w["color"]), reach / 1.75)
+
+
+func _shoot(slot: int, id: String, w: Dictionary) -> void:
+	if float(cool[slot]) > 0.0 or shot_t > 0.0 or attack_step >= 0 or (w["kind"] == "axe" and game.shots.axe_flying()):
+		return
+	cool[slot] = float(w["cd"]) * (0.5 if id == "raio" and game.state.bolt_unlocked else 1.0)
+	shot_id = id
+	throw_t = 0.25 + float(w.get("draw", 0.0))
+	shot_t = float(w.get("draw", 0.0))
+	squash = Vector2(-0.12, 0.08)
+	if shot_t <= 0.0:
+		_release_shot()
+
+
+func _release_shot() -> void:
+	var w: Dictionary = Weapons.DATA[shot_id]
+	var from := global_position + Vector3(facing * 0.8, 0.95 if not crouching else 0.5, 0.1)
+	match String(w["kind"]):
+		"bolt":
+			game.shots.bolt(from, facing, 12 if game.state.bolt_unlocked else int(w["dmg"]))
+		"bow":
+			game.shots.arrow(from, facing, int(int(w["dmg"]) * dmg_mult))
+		"axe":
+			game.shots.axe(from, facing, int(int(w["dmg"]) * dmg_mult))
+
+
+# ---------------------------------------------------------------- Escadas e passarelas
+
+## Sobe e desce com ↑/↓ (W/S). Espaço solta com um pulo; dash também solta.
+func _try_ladder() -> bool:
+	if ladder != null or ladder_cd > 0.0 or stagger_t > 0.0 or attack_step >= 0 or drink_t > 0.0:
+		return false
+	var l = game.parts.ladder_at(global_position)
+	if l == null:
+		return false
+	var up: bool = Input.is_action_pressed("move_up") and global_position.y < float(l["y1"]) - 0.3
+	var down: bool = Input.is_action_pressed("move_down") and is_on_floor() and global_position.y > float(l["y1"]) - 0.3
+	if not up and not down:
+		return false
+	ladder = l
+	jump_buf = 0.0
+	velocity = Vector3.ZERO
+	gliding = false
+	return true
+
+
+func _climb(delta: float) -> void:
+	var dir := Input.get_axis("move_down", "move_up")
+	velocity = Vector3((float(ladder["x"]) - global_position.x) * 12.0, dir * CLIMB_SPEED, 0.0)
+	climb_t += absf(dir) * delta
+	air_dashes = 0
+	double_used = false
+	move_and_slide()
+	position.z = 0.0
+	safe_t = 0.2
+	var top: float = ladder["y1"]
+	if global_position.y >= top - 0.05 and dir > 0.0:
+		global_position.y = top + 0.03
+		velocity = Vector3.ZERO
+		_leave_ladder()
+	elif is_on_floor() and dir < 0.0 and global_position.y < top - 0.5:
+		_leave_ladder()
+	elif _pressed("jump") and not Input.is_action_just_pressed("move_up"):
+		_leave_ladder()
+		var ix := Input.get_axis("move_left", "move_right")
+		velocity = Vector3(ix * run_speed, JUMP_VELOCITY * 0.8, 0.0)
+		Som.play("jump", -4.0)
+	elif _pressed("dash"):
+		_leave_ladder()
+	_animate(delta)
+
+
+func _leave_ladder() -> void:
+	ladder = null
+	ladder_cd = 0.25
+	jump_buf = 0.0
 
 
 # ---------------------------------------------------------------- Especial
@@ -608,6 +781,12 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true, s
 	hp = maxi(0, hp - amount)
 	iframes = 0.9
 	hurt_t = 0.9
+	if drink_t > 0.0:
+		game.hud.toast("Interrompido! A dose não foi gasta.")
+	drink_t = 0.0
+	shot_t = 0.0
+	if ladder != null:
+		_leave_ladder()
 	stagger_t = stun_time
 	if stun_time > 0.5:
 		dizzy_t = stun_time
@@ -662,7 +841,7 @@ func _ground_both_sides() -> bool:
 	var space := get_world_3d().direct_space_state
 	for dx in [-0.6, 0.6]:
 		var from := global_position + Vector3(dx, 0.2, 0)
-		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -0.6, 0), 1)
+		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -0.6, 0), 1 | 8 | 16)
 		if space.intersect_ray(q).is_empty():
 			return false
 	return true
@@ -688,6 +867,7 @@ func _afterimage() -> void:
 ## Animação: quadros das artes do jogo + balanço, estica-e-achata e inclinação.
 func _animate(delta: float) -> void:
 	sprite.flip_h = facing < 0
+	held.visible = false
 	squash = squash.lerp(Vector2.ZERO, clampf(12.0 * delta, 0.0, 1.0))
 	var sx := 1.0
 	var sy := 1.0
@@ -709,6 +889,12 @@ func _animate(delta: float) -> void:
 		tex = anim_special[2] if anim_special.size() > 2 else anim_attack[1]
 		sx = 1.15
 		sy = 0.9
+	elif ladder != null and not anim_arm.is_empty():
+		tex = anim_arm[Weapons.POSE["climb"]]
+		sprite.flip_h = int(climb_t * 5.0) % 2 == 0
+	elif drink_t > 0.0 and not anim_arm.is_empty():
+		tex = anim_arm[Weapons.POSE["drink"]]
+		_hold("flask_%d" % clampi(game.state.flask, 1, 3), "drink", 40.0 + 70.0 * (1.0 - drink_t / DRINK_TIME), 0.5, 0.4)
 	elif slam:
 		tex = anim_slam[1] if not anim_slam.is_empty() else anim_jump[3]
 		sy = 1.12
@@ -725,7 +911,7 @@ func _animate(delta: float) -> void:
 		else:
 			tex = anim_attack[0]
 	elif attack_step >= 0 and low_attack:
-		var kl: float = attack_t / float(ATTACK_TIME[0])
+		var kl: float = attack_t / 0.26
 		if not anim_low.is_empty():
 			tex = anim_low[clampi(int(kl * 4.0), 0, 3)]
 		else:
@@ -755,10 +941,14 @@ func _animate(delta: float) -> void:
 			sy = 0.9
 	elif stagger_t > 0.0 and not anim_hurt.is_empty():
 		tex = anim_hurt[0] if stagger_t > 0.12 else anim_hurt[1]
+	elif throw_t > 0.0 and shot_id != "raio" and not anim_arm.is_empty():
+		tex = _pose_shot()
 	elif throw_t > 0.0:
 		tex = anim_attack[2] if throw_t > 0.13 else anim_attack[3]
+	elif attack_step >= 0 and not Weapons.DATA[weapon].get("own", false) and not anim_arm.is_empty():
+		tex = _pose_weapon()
 	elif attack_step >= 0:
-		var k: float = attack_t / float(ATTACK_TIME[attack_step])
+		var k: float = attack_t / float(_step()["t"])
 		var own: Array = anim_hits[attack_step] if not low_attack else []
 		if not own.is_empty():
 			# preparo → golpe (o acerto cai aqui) → continuação → volta à postura
@@ -794,6 +984,8 @@ func _animate(delta: float) -> void:
 	pivot.rotation.z = lerpf(pivot.rotation.z, lean, clampf(15.0 * delta, 0.0, 1.0))
 	if hook != null:
 		pivot.rotation.z = hook_a          # as mãos ficam coladas no raio
+	if held.visible:
+		held.modulate = sprite.modulate
 	sprite.visible = not (hurt_t > 0.0 and int(anim_t * 24.0) % 2 == 0) or dead
 
 
@@ -873,24 +1065,75 @@ func _dash_cut() -> void:
 			game.spawn_slash(Vector3(ec.x, ec.y, 0.35), facing, 1, Color("#ffc07a"), 0.9)
 
 
-## Bebe uma ânfora de néctar (loja do Oráculo): cura 50% da vida máxima.
-func _drink() -> void:
-	if game.state.potions <= 0:
-		game.hud.toast("Sem ânforas de néctar. Compre na loja do Oráculo (L no mapa).")
+## Frasco de néctar: cada dose cura metade da vida (70% e mais rápido para quem tem o dom da cura).
+func _start_drink() -> void:
+	if drink_t > 0.0 or stagger_t > 0.0 or attack_step >= 0:
+		return
+	if game.state.flask <= 0:
+		game.hud.toast("Frasco vazio. Portais, urnas e fontes devolvem doses.")
 		return
 	if hp >= max_hp:
-		game.hud.toast("Vida cheia: guarde o néctar.")
+		game.hud.toast("Vida cheia: guarde a dose.")
 		return
-	game.state.potions -= 1
-	game.state.save_game()
-	var amount := int(max_hp * 0.5)
+	drink_t = DRINK_TIME * (0.6 if passive_kit == "oxala" else 1.0)
+	Som.play("ui_move", -4.0, 0.0, 0.7)
+
+
+func _finish_drink() -> void:
+	game.state.flask -= 1
+	var amount := int(max_hp * (0.7 if passive_kit == "oxala" else 0.5))
 	hp = mini(max_hp, hp + amount)
 	Som.play("heal")
 	Fx.burst(game.level_root, global_position + Vector3(0, 1.0, 0.4), Color("#f4b537"), 30, 3.5, 0.6)
 	Fx.flash_light(game.level_root, global_position + Vector3(0, 1.0, 1.0), Color("#ffd36b"), 5.0, 5.0, 0.4)
 	Fx.damage_number(game.level_root, global_position + Vector3(0, 2.2, 0.6), "+%d" % amount, Color("#7dffa8"), true)
 	if "--autoplay" in OS.get_cmdline_user_args():
-		print("NECTAR bebido, vida ", hp)
+		print("FRASCO bebido, vida %d, doses %d" % [hp, game.state.flask])
+
+
+# ---------------------------------------------------------------- Arma na mão
+
+## Pose do golpe com arma: preparo até o instante do acerto, depois o golpe; a arma gira na mão junto.
+func _pose_weapon() -> Texture2D:
+	var w: Dictionary = Weapons.DATA[weapon]
+	var s := _step()
+	var hit: float = s["hit"]
+	var before := attack_t < hit
+	var pose: String = s["pose"][0 if before else 1]
+	if weapon == "chicote":
+		var fr := 1 if attack_t < hit * 0.6 else (2 if before else (3 if attack_t < hit + 0.12 else 4))
+		_hold("whip_%02d" % fr, pose, 0.0, 0.11)
+	else:
+		var a0: float = s["arc"][0]
+		var a1: float = s["arc"][1]
+		var k := smoothstep(hit * 0.6, hit + 0.07, attack_t)
+		_hold(w["art"], pose, lerpf(a0, a1, k), float(w.get("grip", 0.12)))
+	return anim_arm[Weapons.POSE[pose]]
+
+
+func _pose_shot() -> Texture2D:
+	var w: Dictionary = Weapons.DATA[shot_id]
+	if w["kind"] == "bow":
+		var pose := "draw" if shot_t > 0.0 else "release"
+		_hold(w["art"], pose, 0.0, 0.62)
+		return anim_arm[Weapons.POSE[pose]]
+	if shot_t > 0.0:
+		_hold(w["art"], "windup", 110.0, 0.12)
+		return anim_arm[Weapons.POSE["windup"]]
+	return anim_arm[Weapons.POSE["strike"]]
+
+
+## Mostra `art` presa na mão da pose. angle em graus (0 = apontando para a frente); grip = onde fica o cabo (0..1 da largura).
+func _hold(art: String, pose: String, angle: float, grip: float, size := 1.0) -> void:
+	var t := Art.tex(art)
+	var h: Array = hands.get(pose, [8.0, 16.0])
+	held.texture = t
+	held.pixel_size = Art.PX * size
+	held.flip_h = facing < 0
+	held.offset = Vector2((0.5 - grip) * t.get_width() * facing, 0.0)
+	held.position = Vector3(float(h[0]) * facing * Art.PX, float(h[1]) * Art.PX, 0.03)
+	held.rotation.z = deg_to_rad(angle) * facing
+	held.visible = true
 
 
 # ---------------------------------------------------------------- Ganchos
