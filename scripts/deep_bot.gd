@@ -3,6 +3,7 @@ extends Node
 ## --autoplay  ·  --god (saúde infinita)  ·  --at=N começa na plataforma N
 
 var game
+var show_t := 0.0
 var hold := 0.0
 var wait := 0.0
 var stuck := 0.0
@@ -26,6 +27,26 @@ func _physics_process(delta: float) -> void:
 		return
 	if "--god" in OS.get_cmdline_user_args():
 		pl.hp = pl.max_hp
+	if "--showcase" in OS.get_cmdline_user_args():      # teste visual: anda para os quatro lados, golpeia, dá dash, pula e cai
+		show_t += delta
+		var way: Array = [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)]
+		for a in ["move_up", "move_down", "move_left", "move_right", "attack", "dash", "jump3d"]:
+			Input.action_release(a)
+		if show_t < 3.2:
+			var w: Vector2 = way[int(show_t / 0.4) % 4]
+			if w.x != 0.0:
+				Input.action_press("move_right" if w.x > 0.0 else "move_left")
+			else:
+				Input.action_press("move_up" if w.y > 0.0 else "move_down")
+		elif show_t < 4.6 and int(show_t * 60.0) % 20 == 0:
+			Input.action_press("attack")
+		elif show_t > 4.8 and show_t < 4.85:
+			Input.action_press("move_right")
+			Input.action_press("dash")
+		elif show_t > 5.4 and show_t - delta <= 5.4:
+			pl.iframes = 0.0
+			pl.hurt(999, Vector3.ZERO)
+		return
 	if "--falltest" in OS.get_cmdline_user_args():
 		_steer(Vector3(1, 0, 0.2))        # teste: só anda para fora da ilha
 		return

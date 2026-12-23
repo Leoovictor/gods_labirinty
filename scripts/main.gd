@@ -678,6 +678,8 @@ func _process(delta: float) -> void:
 	var sh: Dictionary = arena.shot() if arena != null else {}
 	if not cut_shot.is_empty():
 		sh = cut_shot
+	if player.dead and player.visible:          # a câmera se aproxima do herói caído
+		sh = {"x": p.x, "y": p.y + 1.5, "dist": 8.5, "rate": 3.0}
 	if sh.is_empty():
 		cam_focus.x = lerpf(cam_focus.x, p.x + look_ahead, 1.0 - exp(-4.0 * delta))
 		cam_focus.y = lerpf(cam_focus.y, maxf(p.y, 2.0) + 2.1, 1.0 - exp((-3.0 if player.velocity.y > -14.0 else -6.0) * delta))
@@ -863,13 +865,20 @@ func on_player_died() -> void:
 	shake = 1.0
 	if tutorial:
 		# no treino não se perde vida: recomeça na hora
-		hud.banner("TENTE DE NOVO", "No treino você não perde vidas")
+		_death_slowmo()
+		_foes_withdraw()
+		hud.death_dark()
 		await get_tree().create_timer(1.6, true, false, true).timeout
+		hud.banner("TENTE DE NOVO", "No treino você não perde vidas")
+		await get_tree().create_timer(2.0, true, false, true).timeout
 		Engine.time_scale = 1.0
 		get_tree().reload_current_scene()
 		return
 	_death_slowmo()
+	_foes_withdraw()
+	hud.death_dark()
 	var alive: bool = state.lose_life()
+	await get_tree().create_timer(1.6, true, false, true).timeout      # a queda aparece antes da faixa de texto
 	if not alive:
 		_game_over_sequence()
 		return
@@ -878,7 +887,7 @@ func on_player_died() -> void:
 		hud.banner("%s CAIU" % who, "Vidas restantes: %d · A sombra reergue o labirinto..." % state.lives)
 	else:
 		hud.banner("FIM DE JOGO", "Todas as vidas se foram")
-	await get_tree().create_timer(2.8, true, false, true).timeout
+	await get_tree().create_timer(2.4, true, false, true).timeout
 	Engine.time_scale = 1.0
 	if alive:
 		get_tree().reload_current_scene()
@@ -888,11 +897,26 @@ func on_player_died() -> void:
 		state.go_dialogue(Data.GAME_OVER, "res://map.tscn")
 
 
-## Câmera lenta enquanto os pixels do herói voam (depois do hit-stop do golpe).
+## Com o herói caído, os vilões param, recuam e se apagam: a cena é só dele.
+func _foes_withdraw() -> void:
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		e.set_physics_process(false)
+		if e.bar_root != null:
+			e.bar_root.visible = false
+		var away := signf(e.global_position.x - player.global_position.x)
+		var tw: Tween = e.create_tween().set_ignore_time_scale(true).set_parallel(true)
+		tw.tween_property(e, "global_position:x", e.global_position.x + (away if away != 0.0 else -1.0) * 2.2, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if e.sprite != null:
+			tw.tween_property(e.sprite, "modulate:a", 0.0, 0.9)
+
+
+## Câmera lenta no começo da queda do herói (depois do hit-stop do golpe).
 func _death_slowmo() -> void:
 	await get_tree().create_timer(0.1, true, false, true).timeout
 	Engine.time_scale = 0.35
-	await get_tree().create_timer(0.7, true, false, true).timeout
+	await get_tree().create_timer(0.9, true, false, true).timeout
 	Engine.time_scale = 1.0
 
 

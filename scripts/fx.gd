@@ -188,7 +188,8 @@ static func arc_mesh(r_in: float, r_out: float, a0: float, a1: float, segs: int)
 
 ## EXPLOSÃO EM PIXELS: cada pixel visível do sprite vira um cubinho da mesma cor que voa, cai e some.
 ## Usa um MultiMesh (um único objeto para centenas de pixels) e uma tween que calcula as posições.
-static func pixel_explode(parent: Node3D, sprite: Sprite3D, flipped: bool, life := 1.6) -> void:
+## rise: em vez de voar e cair, os pixels sobem devagar em espiral, como brasas.
+static func pixel_explode(parent: Node3D, sprite: Sprite3D, flipped: bool, life := 1.6, rise := false) -> void:
 	var tex: Texture2D = sprite.texture
 	if tex == null:
 		return
@@ -215,6 +216,8 @@ static func pixel_explode(parent: Node3D, sprite: Sprite3D, flipped: bool, life 
 			if out.length() < 0.01:
 				out = Vector3.UP
 			var v := out.normalized() * randf_range(2.0, 7.5) + Vector3(randf_range(-1.0, 1.0), randf_range(2.0, 6.0), randf_range(-0.8, 1.2))
+			if rise:
+				v = Vector3(randf_range(-0.5, 0.5), randf_range(0.7, 2.6), randf_range(-0.2, 0.4))
 			starts.append(p)
 			vels.append(v)
 			cols.append(c)
@@ -246,14 +249,37 @@ static func pixel_explode(parent: Node3D, sprite: Sprite3D, flipped: bool, life 
 		var b := Basis().scaled(Vector3.ONE * s)
 		for i in starts.size():
 			var v: Vector3 = vels[i]
-			var p: Vector3 = starts[i] + v * t + Vector3(0, -22.0, 0) * (0.5 * t * t)
+			var p: Vector3 = starts[i] + v * t + (Vector3(sin(t * 3.0 + i * 0.7) * 0.18 * t, 0.5 * t * t, 0) if rise else Vector3(0, -22.0, 0) * (0.5 * t * t))
 			if p.y < floor_y:
 				p.y = floor_y      # os pixels "assentam" no chão em vez de atravessá-lo
 			var spin := Basis(Vector3(0.3, 1, 0.2).normalized(), t * (6.0 + float(i % 7)))
 			mm.set_instance_transform(i, Transform3D(spin * b, p))
 		, 0.0, life, life)
 	tw.tween_callback(node.queue_free)
-	burst(parent, center, Color(1, 0.9, 0.7), 14, 4.0, 0.35)
+	if not rise:
+		burst(parent, center, Color(1, 0.9, 0.7), 14, 4.0, 0.35)
+
+
+## Coluna de luz que sobe do chão e some (a alma do herói indo embora).
+static func light_shaft(parent: Node3D, at: Vector3, color: Color, life := 1.6, yaw := 0.0) -> void:
+	for i in 2:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(1.9 - i * 1.1, 9.0)
+		mi.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = Shader.new()
+		m.shader.code = "shader_type spatial;\nrender_mode unshaded, blend_add, shadows_disabled, cull_disabled, depth_draw_never;\nuniform vec4 col : source_color;\nuniform float k = 0.0;\nvoid fragment(){ float x = floor(UV.x * 16.0) / 16.0 + 0.03; float e = 1.0 - abs(x - 0.5) * 2.0; ALBEDO = col.rgb * e * (0.25 + 0.75 * UV.y) * k; }"
+		m.set_shader_parameter("col", color.lerp(Color.WHITE, i * 0.5))
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.rotation.y = yaw
+		mi.position = at + Vector3(0, 4.5, 0) + Vector3(sin(yaw), 0, cos(yaw)) * (-0.12 - 0.02 * i)
+		parent.add_child(mi)
+		var tw := mi.create_tween()
+		tw.tween_method(func(v: float): m.set_shader_parameter("k", v), 0.0, 0.55, life * 0.3)
+		tw.tween_method(func(v: float): m.set_shader_parameter("k", v), 0.55, 0.0, life * 0.7)
+		tw.tween_callback(mi.queue_free)
 
 
 

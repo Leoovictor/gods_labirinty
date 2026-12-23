@@ -951,11 +951,9 @@ func on_hero_down() -> void:
 	if busy or finished:
 		return
 	busy = true
-	Fx.pixel_explode(self, player.sprite, player.sprite.flip_h)
 	Som.play("player_die")
-	player.sprite.visible = false
 	player.frozen = true
-	await get_tree().create_timer(1.1).timeout
+	await get_tree().create_timer(player.die()).timeout
 	await _respawn(true)
 
 
@@ -973,6 +971,7 @@ func _respawn(lost: bool) -> void:
 			_restore(r)
 	cur = checkpoint
 	player.velocity = Vector3.ZERO
+	player.revive()
 	player.global_position = _top(checkpoint) + Vector3(0, 0.1, 0)
 	player.iframes = 1.2
 	player.back = true

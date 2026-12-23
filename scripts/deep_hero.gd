@@ -1,10 +1,11 @@
 extends CharacterBody3D
 ## O HERÓI NA FASE 3D: anda em todas as direções em relação à câmera, pula, dá dash e golpeia em volta.
-## Mesmos sprites do jogo, sempre virados para a câmera; Zeus tem arte de costas para quando se afasta.
+## Quem tem modelo 3D (assets/<heroi>_3d.glb, hoje Zeus) usa deep_model.gd; os outros usam os sprites do jogo, virados para a câmera.
 ## Passivos valem aqui também: Zeus plana, Xangô pula duas vezes, Iansã/Curupira têm dois dashes no ar.
 
 const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
+const Model = preload("res://scripts/deep_model.gd")
 
 const JUMP := 15.0
 const GRAVITY := 36.0
@@ -48,6 +49,8 @@ var pivot: Node3D
 var sprite: Sprite3D
 var shadow: MeshInstance3D
 var anims := {}
+var model: Node3D                # corpo 3D (null = sprite)
+var die_t := -1.0
 
 
 func setup(g, pos: Vector3) -> void:
@@ -75,10 +78,15 @@ func setup(g, pos: Vector3) -> void:
 	var pre: String = hero["frames"]
 	for k in ["idle", "run", "jump", "attack"]:
 		anims[k] = Art.frames(pre + "_" + k)
-	for k in ["backidle", "backrun", "backjump", "hit1", "hit2", "cloud"]:
-		anims[k] = Art.frames_opt(pre + "_" + k)
+	for k in ["backidle", "backrun", "backjump", "hit1", "hit2", "cloud", "death"]:
+		anims[k] = Art.frames_opt(pre + "_" + k, 8 if k == "death" else 4)
 	sprite = Art.sprite(anims["idle"][0], 1.0, false)      # sem sombra própria: o herói lê bem em qualquer luz
 	pivot.add_child(sprite)
+	if ResourceLoader.exists(Model.path_for(g.state.hero)):
+		model = Model.new()
+		add_child(model)
+		model.setup(g.state.hero)
+		pivot.visible = false
 	# sombra redonda sempre embaixo do herói: mostra onde ele vai cair
 	var q := PlaneMesh.new()
 	q.size = Vector2(1.3, 1.3)
@@ -267,7 +275,53 @@ func _place_shadow() -> void:
 		(shadow.mesh as PlaneMesh).material.set_shader_parameter("a", 0.62 if h > 0.25 else 0.35)
 
 
+## Sem saúde: cai e se desfaz em luz (as mesmas 8 artes da fase normal, ou o modelo 3D). Devolve quanto dura.
+const DEATH_AT := [0.0, 0.16, 0.32, 0.5, 0.74, 0.92, 1.35, 1.7]
+
+func die() -> float:
+	die_t = 0.0
+	velocity = Vector3.ZERO
+	if model != null:
+		model.die_t = 0.0
+	var at := global_position
+	var tw := create_tween()
+	tw.tween_interval(1.25)
+	tw.tween_callback(func():
+		Som.play("special_ready", -6.0, 0.0, 0.7)
+		Fx.light_shaft(game, at, color, 1.5, game.cam_yaw)
+		Fx.flash_light(game, at + Vector3(0, 0.8, 0), color, 4.0, 6.0, 0.9)
+		Fx.burst(game, at + Vector3(0, 0.4, 0), color, 40, 2.6, 1.0))
+	tw.tween_interval(0.75)
+	tw.tween_callback(func():
+		if model == null:
+			Fx.pixel_explode(game, sprite, flip, 1.4, true)
+			sprite.visible = false)
+	return 2.5
+
+
+func revive() -> void:
+	die_t = -1.0
+	if model != null:
+		model.revive()
+
+
 func _animate(delta: float, inp: Vector2) -> void:
+	if model != null:
+		squash = squash.lerp(Vector2.ZERO, 1.0 - exp(-12.0 * delta))
+		model.animate(self, delta, inp)
+		return
+	if die_t >= 0.0:
+		die_t += delta
+		pivot.rotation.y = game.cam_yaw
+		pivot.scale = Vector3.ONE
+		if not (anims["death"] as Array).is_empty() and sprite.visible:
+			var n := 0
+			while n < 7 and die_t >= float(DEATH_AT[n + 1]):
+				n += 1
+			sprite.texture = anims["death"][n]
+			sprite.flip_h = flip
+			sprite.position.y = sprite.texture.get_height() * 0.5 * Art.PX
+		return
 	pivot.rotation.y = game.cam_yaw
 	var has_back: bool = not (anims["backrun"] as Array).is_empty()
 	back = back and has_back
@@ -291,6 +345,7 @@ func _animate(delta: float, inp: Vector2) -> void:
 		var d: Array = anims["backidle"] if back and has_back else anims["idle"]
 		tex = d[int(anim_t * 5.0) % d.size()]
 	sprite.texture = tex
+	sprite.position.y = tex.get_height() * 0.5 * Art.PX
 	sprite.flip_h = flip and not back
 	squash = squash.lerp(Vector2.ZERO, 1.0 - exp(-12.0 * delta))
 	pivot.scale = Vector3(1.0 + squash.x, 1.0 + squash.y, 1.0)
@@ -299,6 +354,9 @@ func _animate(delta: float, inp: Vector2) -> void:
 
 
 func _ghost() -> void:
+	if model != null:
+		model.ghost(game, color)
+		return
 	var g := Sprite3D.new()
 	g.texture = sprite.texture
 	g.pixel_size = sprite.pixel_size

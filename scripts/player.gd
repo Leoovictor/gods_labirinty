@@ -19,6 +19,7 @@ const DASH_SPEED := 20.0
 const DASH_TIME := 0.16
 const DASH_COOLDOWN := 0.5
 const CLIMB_SPEED := 5.6
+const GUARD_TIME := 1.2           # parado depois de golpear, segue em guarda com a arma por este tempo
 const DRINK_TIME := 0.6           # beber o frasco leva um instante: levar golpe interrompe (sem gastar a dose)
 const SPECIAL_MAX := 100.0
 const SWING_HAND := 34.0 / 18.0   # altura das mãos no quadro zeus_pf_swing
@@ -57,6 +58,7 @@ var cool := [0.0, 0.0]            # recarga de cada espaço (armas à distância
 var shot_t := 0.0                 # preparando o tiro (puxando o arco)
 var shot_id := ""
 var drink_t := 0.0
+var drink_len := DRINK_TIME
 var ladder = null                 # escada em que está subindo
 var ladder_cd := 0.0
 var climb_t := 0.0
@@ -134,9 +136,13 @@ var since_dash := 9.0
 var anim_crouch: Array
 var anim_low: Array
 var anim_parry: Array
-var anim_arm: Array            # poses de mão vazia para as armas (Weapons.POSE)
-var hands: Dictionary = {}     # posição da mão em cada pose (assets/poses.json)
-var held: Sprite3D             # arma na mão
+var anim_death: Array          # 8 quadros da derrota (art_src/morte)
+var die_t := -1.0
+var anim_climb: Array          # subindo a escada, de costas
+var anim_drink: Array          # bebendo o frasco (art_src/herois_armas)
+var anim_weapon: Dictionary = {}   # arma -> 4 quadros do herói inteiro COM a arma: 1 guarda, 2 preparo, 3 golpe, 4 golpe fundo
+var guard_t := 0.0             # logo depois de usar a arma, parado: fica em guarda com ela
+var guard_id := ""
 var anim_slam: Array
 var anim_ride: Array          # dash no chão: Zeus surfando no raio (vazio para quem não tem a arte)
 var anim_cloud: Array         # dash no ar: Zeus montado na nuvem
@@ -202,11 +208,13 @@ func setup(g, pos: Vector3) -> void:
 		anim_special = [anim_attack[1], anim_attack[2], anim_attack[3], anim_attack[3]]
 	sprite = Art.sprite(anim_idle[0])
 	pivot.add_child(sprite)
-	anim_arm = Art.frames_opt(prefix + "_arm", 8)
-	hands = Weapons.hands(hero_id)
-	held = Art.sprite(Art.tex("weapon_tacape"))
-	held.visible = false
-	pivot.add_child(held)
+	anim_death = Art.frames_opt(prefix + "_death", 8)
+	anim_climb = Art.frames_opt(prefix + "_climb")
+	anim_drink = Art.frames_opt(prefix + "_drink")
+	for id in Weapons.ORDER:
+		var fr: Array = Art.frames_opt(prefix + "_w_" + id)
+		if not fr.is_empty():
+			anim_weapon[id] = fr
 
 	# Luz de preenchimento na frente de Zeus: ele lê bem mesmo com as tochas atrás.
 	var fill := OmniLight3D.new()
@@ -612,9 +620,10 @@ func _weapon_fx(w: Dictionary, s: Dictionary, reach: float) -> void:
 		Fx.flash_light(game.level_root, tip, Color("#e8ff9a"), 2.5, 3.0, 0.12)
 		Som.play("parry", -10.0, 0.05, 1.7)
 	elif float(s["reach"]) >= 2.8:
-		game.thrust_fx(at, facing, reach, Color(w["color"]))
+		game.thrust_fx(at + Vector3(facing * reach * 0.5, -0.05, -0.5), facing, reach * 0.55, Color(w["color"]))   # brilho só da ponta em diante
 	else:
-		game.spawn_slash(at, facing, attack_step % 2 if not s.get("heavy", false) else 2, Color(w["color"]), reach / 1.75)
+		# atrás do herói: a arma desenhada na sprite fica à vista
+		game.spawn_slash(at + Vector3(0, 0, -0.5), facing, attack_step % 2 if not s.get("heavy", false) else 2, Color(w["color"]), reach / 1.75)
 
 
 func _shoot(slot: int, id: String, w: Dictionary) -> void:
@@ -803,17 +812,52 @@ func take_damage(amount: int, from_x: float, source = null, parryable := true, s
 	game.hitstop(0.09)
 	if hp <= 0:
 		dead = true
-		explode()
+		_start_death()
 		game.on_player_died()
 
 
-## Morte: o herói explode nos pixels do próprio sprite.
-func explode() -> void:
+## MORTE: o herói cambaleia, cai de joelhos, deita e se desfaz em luz (8 quadros de art_src/morte); no fim,
+## os pixels que sobraram sobem devagar. O jogo põe câmera lenta, aproxima e apaga o cenário em volta (main/hud).
+const DEATH_AT := [0.0, 0.16, 0.32, 0.5, 0.74, 0.92, 1.35, 1.7]      # quando entra cada quadro (tempo de jogo)
+const DEATH_END := 2.05
+
+func _start_death() -> void:
+	die_t = 0.0
+	grabbed_by = null
 	Som.play("player_die")
-	Fx.pixel_explode(game.level_root, sprite, facing < 0)
 	Fx.flash_light(game.level_root, global_position + Vector3(0, 1.0, 1.0), hero_color, 6.0, 6.0, 0.4)
-	pivot.visible = false
-	velocity = Vector3.ZERO
+	Fx.burst(game.level_root, global_position + Vector3(0, 0.9, 0.3), hero_color, 22, 4.5, 0.5)
+	velocity = Vector3(-facing * 3.0, 3.5, 0.0)
+
+
+func _animate_death(delta: float) -> void:
+	if die_t < 0.0:
+		return
+	var before := die_t
+	die_t += delta
+	var n := 0
+	while n < 7 and die_t >= float(DEATH_AT[n + 1]):
+		n += 1
+	if not anim_death.is_empty():
+		sprite.texture = anim_death[n]
+	sprite.position.y = sprite.texture.get_height() * 0.5 * Art.PX
+	sprite.visible = true
+	pivot.scale = Vector3.ONE
+	pivot.rotation.z = 0.0
+	var at := global_position
+	for i in [3, 5]:           # joelhos e corpo batendo no chão
+		if before < float(DEATH_AT[i]) and die_t >= float(DEATH_AT[i]):
+			Som.play("land", -4.0, 0.0, 0.8)
+			Fx.dust(game.level_root, at + Vector3(0, 0.05, -0.4), 8, 2.2, Color("#8f86a0"), 0.1)     # atrás do corpo
+			game.shake = maxf(game.shake, 0.25)
+	if before < float(DEATH_AT[6]) and die_t >= float(DEATH_AT[6]):
+		Som.play("special_ready", -6.0, 0.0, 0.7)
+		Fx.flash_light(game.level_root, at + Vector3(0, 0.8, 1.0), hero_color, 5.0, 6.0, 1.0)
+		Fx.light_shaft(game.level_root, at, hero_color, 1.6)
+	if before < DEATH_END and die_t >= DEATH_END:
+		Fx.pixel_explode(game.level_root, sprite, facing < 0, 1.9, true)
+		pivot.visible = false
+		die_t = -1.0
 
 
 ## Caiu no abismo: perde uma VIDA (no treino, não) e volta para a última borda segura,
@@ -867,7 +911,7 @@ func _afterimage() -> void:
 ## Animação: quadros das artes do jogo + balanço, estica-e-achata e inclinação.
 func _animate(delta: float) -> void:
 	sprite.flip_h = facing < 0
-	held.visible = false
+	guard_t -= delta
 	squash = squash.lerp(Vector2.ZERO, clampf(12.0 * delta, 0.0, 1.0))
 	var sx := 1.0
 	var sy := 1.0
@@ -875,6 +919,7 @@ func _animate(delta: float) -> void:
 	var tex: Texture2D
 	var k_sp := 1.0 - special_anim_t / SPECIAL_ANIM
 	if dead:
+		_animate_death(delta)
 		return
 	elif grabbed_by != null or tossed_t > 0.0:
 		tex = anim_hurt[int(anim_t * 8.0) % 2] if not anim_hurt.is_empty() else anim_jump[2]
@@ -889,12 +934,12 @@ func _animate(delta: float) -> void:
 		tex = anim_special[2] if anim_special.size() > 2 else anim_attack[1]
 		sx = 1.15
 		sy = 0.9
-	elif ladder != null and not anim_arm.is_empty():
-		tex = anim_arm[Weapons.POSE["climb"]]
-		sprite.flip_h = int(climb_t * 5.0) % 2 == 0
-	elif drink_t > 0.0 and not anim_arm.is_empty():
-		tex = anim_arm[Weapons.POSE["drink"]]
-		_hold("flask_%d" % clampi(game.state.flask, 1, 3), "drink", 40.0 + 70.0 * (1.0 - drink_t / DRINK_TIME), 0.5, 0.4)
+	elif ladder != null and not anim_climb.is_empty():
+		tex = anim_climb[int(climb_t * 8.0) % 4]
+		sprite.flip_h = false
+	elif drink_t > 0.0 and not anim_drink.is_empty():
+		var kd := 1.0 - drink_t / drink_len
+		tex = anim_drink[0 if kd < 0.18 else (1 if kd < 0.38 else (2 if kd < 0.86 else 3))]
 	elif slam:
 		tex = anim_slam[1] if not anim_slam.is_empty() else anim_jump[3]
 		sy = 1.12
@@ -941,11 +986,11 @@ func _animate(delta: float) -> void:
 			sy = 0.9
 	elif stagger_t > 0.0 and not anim_hurt.is_empty():
 		tex = anim_hurt[0] if stagger_t > 0.12 else anim_hurt[1]
-	elif throw_t > 0.0 and shot_id != "raio" and not anim_arm.is_empty():
+	elif throw_t > 0.0 and anim_weapon.has(shot_id):
 		tex = _pose_shot()
 	elif throw_t > 0.0:
 		tex = anim_attack[2] if throw_t > 0.13 else anim_attack[3]
-	elif attack_step >= 0 and not Weapons.DATA[weapon].get("own", false) and not anim_arm.is_empty():
+	elif attack_step >= 0 and anim_weapon.has(weapon):
 		tex = _pose_weapon()
 	elif attack_step >= 0:
 		var k: float = attack_t / float(_step()["t"])
@@ -976,6 +1021,9 @@ func _animate(delta: float) -> void:
 		else:
 			tex = anim_run[int(anim_t * 12.0) % 4]
 			lean = -facing * 0.04
+	elif guard_t > 0.0 and anim_weapon.has(guard_id):
+		# o machado ainda está no ar: mão aberta esperando; senão, em guarda
+		tex = anim_weapon[guard_id][3 if guard_id == "machado" and game.shots.axe_flying() else 0]
 	else:
 		tex = anim_idle[int(anim_t * 6.0) % 4]
 	sprite.texture = tex
@@ -984,8 +1032,6 @@ func _animate(delta: float) -> void:
 	pivot.rotation.z = lerpf(pivot.rotation.z, lean, clampf(15.0 * delta, 0.0, 1.0))
 	if hook != null:
 		pivot.rotation.z = hook_a          # as mãos ficam coladas no raio
-	if held.visible:
-		held.modulate = sprite.modulate
 	sprite.visible = not (hurt_t > 0.0 and int(anim_t * 24.0) % 2 == 0) or dead
 
 
@@ -1075,7 +1121,8 @@ func _start_drink() -> void:
 	if hp >= max_hp:
 		game.hud.toast("Vida cheia: guarde a dose.")
 		return
-	drink_t = DRINK_TIME * (0.6 if passive_kit == "oxala" else 1.0)
+	drink_len = DRINK_TIME * (0.6 if passive_kit == "oxala" else 1.0)
+	drink_t = drink_len
 	Som.play("ui_move", -4.0, 0.0, 0.7)
 
 
@@ -1091,49 +1138,26 @@ func _finish_drink() -> void:
 		print("FRASCO bebido, vida %d, doses %d" % [hp, game.state.flask])
 
 
-# ---------------------------------------------------------------- Arma na mão
+# ---------------------------------------------------------------- Golpes com arma
 
-## Pose do golpe com arma: preparo até o instante do acerto, depois o golpe; a arma gira na mão junto.
+## Quadro do golpe: "fr" = [preparo, instante do acerto, continuação] (Weapons.DATA). A arma já vem desenhada na mão.
 func _pose_weapon() -> Texture2D:
-	var w: Dictionary = Weapons.DATA[weapon]
 	var s := _step()
 	var hit: float = s["hit"]
-	var before := attack_t < hit
-	var pose: String = s["pose"][0 if before else 1]
-	if weapon == "chicote":
-		var fr := 1 if attack_t < hit * 0.6 else (2 if before else (3 if attack_t < hit + 0.12 else 4))
-		_hold("whip_%02d" % fr, pose, 0.0, 0.11)
-	else:
-		var a0: float = s["arc"][0]
-		var a1: float = s["arc"][1]
-		var k := smoothstep(hit * 0.6, hit + 0.07, attack_t)
-		_hold(w["art"], pose, lerpf(a0, a1, k), float(w.get("grip", 0.12)))
-	return anim_arm[Weapons.POSE[pose]]
+	var fr: Array = s["fr"]
+	guard_t = GUARD_TIME
+	guard_id = weapon
+	var n: int = fr[0] if attack_t < hit else (fr[1] if attack_t < hit + 0.09 else fr[2])
+	return anim_weapon[weapon][n - 1]
 
 
 func _pose_shot() -> Texture2D:
 	var w: Dictionary = Weapons.DATA[shot_id]
+	guard_t = GUARD_TIME
+	guard_id = shot_id
 	if w["kind"] == "bow":
-		var pose := "draw" if shot_t > 0.0 else "release"
-		_hold(w["art"], pose, 0.0, 0.62)
-		return anim_arm[Weapons.POSE[pose]]
-	if shot_t > 0.0:
-		_hold(w["art"], "windup", 110.0, 0.12)
-		return anim_arm[Weapons.POSE["windup"]]
-	return anim_arm[Weapons.POSE["strike"]]
-
-
-## Mostra `art` presa na mão da pose. angle em graus (0 = apontando para a frente); grip = onde fica o cabo (0..1 da largura).
-func _hold(art: String, pose: String, angle: float, grip: float, size := 1.0) -> void:
-	var t := Art.tex(art)
-	var h: Array = hands.get(pose, [8.0, 16.0])
-	held.texture = t
-	held.pixel_size = Art.PX * size
-	held.flip_h = facing < 0
-	held.offset = Vector2((0.5 - grip) * t.get_width() * facing, 0.0)
-	held.position = Vector3(float(h[0]) * facing * Art.PX, float(h[1]) * Art.PX, 0.03)
-	held.rotation.z = deg_to_rad(angle) * facing
-	held.visible = true
+		return anim_weapon[shot_id][(1 if shot_t > float(w["draw"]) * 0.6 else 2) if shot_t > 0.0 else 3]
+	return anim_weapon[shot_id][1 if shot_t > 0.0 else 2]
 
 
 # ---------------------------------------------------------------- Ganchos
@@ -1291,8 +1315,7 @@ func squeeze(amount: int) -> void:
 	game.shake = maxf(game.shake, 0.4)
 	if hp <= 0:
 		dead = true
-		grabbed_by = null
-		explode()
+		_start_death()
 		game.on_player_died()
 
 

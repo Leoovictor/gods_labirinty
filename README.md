@@ -99,7 +99,8 @@ vasos quebráveis e os altares das relíquias.
 ## Armas
 
 Dois espaços (**J** e **K**). As armas ficam em redomas: **E** pega e você escolhe qual sai. Números em `scripts/weapons.gd`,
-arte do ChatGPT em `art_src/armas/`.
+ícones em `art_src/armas/`. O herói segurando e usando cada arma, bebendo e subindo escada são **sprites completas** do ChatGPT
+(`art_src/herois_armas/`, uma folha por herói): nada é encaixado por cima do corpo. A referência de cada herói está em `art_src/herois_ref.py`.
 
 | Arma | Como é |
 |---|---|
@@ -119,6 +120,10 @@ arte do ChatGPT em `art_src/armas/`.
 - **Selos:** a barreira só abre quando os vilões da sala caem, então não dá para cruzar a fase só no dash.
 - **Mapa livre** (`scripts/map_world.gd`): pontos numerados (`ow_ponto_*`) marcam as fases e uma trilha de pedras douradas leva à próxima; ande por onde quiser; a máscara `<mapa>_walk.png` diz onde é chão
   (`art_src/mapa/cut_mapa.py`).
+- **Morte:** oito quadros por herói (`art_src/morte/`), câmera lenta, cenário apagado em volta e o corpo se desfaz em luz.
+- **Zeus em 3D** (fase das raízes): `art_src/zeus3d/make_voxel.py` monta `assets/zeus_3d.glb` em cubinhos a partir de três vistas do ChatGPT;
+  `scripts/deep_model.gd` anima as juntas. Um `<heroi>_3d.glb` com as mesmas partes dá modelo a outro herói.
+- Testes visuais: `--showcase` (armas ou Zeus 3D), `--die`, `--pausetest`, e no mapa `--tour`.
 - Testes: `-- --autoplay --level --phase=N --seed=N` com `--navtest` (toda sala tem saída?) ou `--rush` (só dash).
 
 ## Relíquias (builds)

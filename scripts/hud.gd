@@ -33,6 +33,7 @@ var text_label: Label
 var cine_bars: Array = []
 var boss_name: VBoxContainer
 var banner_box: VBoxContainer
+var banner_cc: Control
 var banner_title: Label
 var banner_sub: Label
 var toast_label: Label
@@ -70,6 +71,36 @@ func setup(g) -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
+
+
+## Morte: o cenário perde a cor e escurece, menos um círculo de luz em volta do herói.
+func death_dark() -> void:
+	var r := ColorRect.new()
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = """shader_type canvas_item;
+uniform sampler2D scr : hint_screen_texture, filter_nearest;
+uniform vec2 at = vec2(0.5, 0.6);
+uniform float k = 0.0;
+void fragment() {
+	vec3 c = texture(scr, SCREEN_UV).rgb;
+	vec2 d = (SCREEN_UV - at) * vec2(1.0 / SCREEN_PIXEL_SIZE.x * SCREEN_PIXEL_SIZE.y, 1.0);
+	float o = smoothstep(0.16, 0.62, length(d)) * k;
+	float g = dot(c, vec3(0.3, 0.59, 0.11));
+	COLOR = vec4(mix(c, vec3(g) * vec3(0.12, 0.13, 0.26), o), 1.0);
+}"""
+	r.material = m
+	add_child(r)
+	move_child(r, 0)
+	banner_cc.offset_bottom = -330.0        # o texto sobe para não cobrir a queda
+	var tw := r.create_tween().set_ignore_time_scale(true)
+	tw.tween_method(func(v: float):
+		if game.player != null and is_instance_valid(game.player):
+			var p: Vector2 = game.camera.unproject_position(game.player.global_position + Vector3(0, 0.8, 0))
+			m.set_shader_parameter("at", p / r.get_viewport_rect().size)
+		m.set_shader_parameter("k", minf(1.0, v)), 0.0, 9.0, 9.0)
 
 
 func _label(size: int, color: Color, outline := 6) -> Label:
@@ -292,6 +323,7 @@ func _build() -> void:
 	banner_box = VBoxContainer.new()
 	banner_box.modulate.a = 0.0
 	cc.add_child(banner_box)
+	banner_cc = cc
 	banner_title = _label(52, GOLD, 12)
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_box.add_child(banner_title)

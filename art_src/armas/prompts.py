@@ -34,15 +34,3 @@ SHEETS = [
         "2) square ornate bronze slot frame with a plain dark indigo centre, 3) the same square frame in bright gold with turquoise "
         "corner gems and plain dark indigo centre, 4) small stone fountain basin with glowing golden nectar and vines. ") + BG),
 ]
-HERO = ("The attached small image is a character of the game seen from the side, facing RIGHT: keep exactly the same clothes, colours, hair, "
-        "body proportions and pixel style. Sprite sheet, strict grid of 2 rows and 4 columns with wide empty gaps, every cell the same "
-        "size, the whole body inside the cell, same scale and same foot line in every cell, always facing right. The hands are EMPTY "
-        "closed fists, no weapon, no lightning, no fire, no effect of any kind. "
-        "Row 1: 1) wind-up: front arm raised up and behind the head, body leaning back, 2) strike: front arm stretched straight "
-        "forward to the right at shoulder height, front foot stepping, 3) follow-through: front arm low in front, body bent forward, "
-        "4) thrust: deep lunge to the right, arm fully extended forward at chest height. "
-        "Row 2: 1) drawing an invisible bow: one arm stretched forward, the other hand pulled back to the cheek, 2) releasing it: "
-        "front arm forward, back hand open behind the head, 3) drinking: head tilted back, hand at the mouth, 4) climbing a ladder "
-        "seen FROM BEHIND, arms up at different heights, one knee raised. ")
-for h in ("zeus", "curupira", "iara", "jaci", "tupa", "xango", "ogum", "iansa", "oxala"):
-    SHEETS.append(dict(name="pose_" + h, aspect="16:9", ref=f"../../assets/{h}_pf_idle_01.png", prompt=STYLE + HERO + BG))
