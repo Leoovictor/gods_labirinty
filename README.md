@@ -50,7 +50,11 @@ O diálogo leva de volta ao mapa, com a próxima fase liberada.
 - **3 vidas:** ao cair, a fase recomeça com outro labirinto; sem vidas, volta ao mapa (os deuses libertados continuam livres).
 - **Especial (Q):** a barra enche acertando e derrotando vilões. Zeus: Tempestade do Olimpo; Xangô: Machado da Justiça; Ogum: Abre-Caminhos.
 - **Heróis:** Xangô, Ogum, Iansã e Oxalá ficam jogáveis quando libertados. No mapa, **Tab** abre a seleção.
-- O progresso fica salvo (`user://save.json`); "Continuar" na tela inicial.
+- **Jogos salvos** (`scripts/saves_screen.gd`): três espaços, gravados sozinhos ao chegar ao mapa, vencer, comprar e fechar o jogo.
+  "Continuar" abre o último; "Jogos salvos" escolhe, começa ou apaga (X). Arquivos em `user://save_1..3.json`, com a gravação anterior em `.bak`.
+  O `save.json` de antes vira o espaço 1 na primeira vez que o jogo abre.
+- **Abertura** (`assets/intro.ogv`): o vigia no braseiro e os objetos dos deuses em 3D. Refazer: `art_src/intro_anim/render.sh`
+  (os objetos vêm de `art_src/intro_itens/`).
 - Falas, fases e heróis ficam em `scripts/data.gd`.
 
 ## O Oráculo (narrador) e a Fase 0

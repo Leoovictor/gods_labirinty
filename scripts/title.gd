@@ -1,11 +1,12 @@
 extends Control
-## TELA INICIAL: título, Zeus e os deuses do capítulo, menu Novo jogo / Continuar / Sair.
-## Novo jogo → abertura (diálogo) → mapa. Continuar → mapa com o progresso salvo.
+## TELA INICIAL: título, Zeus e os deuses do capítulo, menu Continuar / Jogos salvos / Novo jogo / Sair.
+## Novo jogo → escolhe o espaço → abertura (diálogo) → mapa. Continuar → mapa com o último jogo salvo.
 ## Testes: `-- --level --phase=2` vai direto para uma fase; `-- --autoplay` joga o fluxo inteiro sozinho.
 
 const Art = preload("res://scripts/art.gd")
 const Data = preload("res://scripts/data.gd")
 const Ui = preload("res://scripts/ui.gd")
+const Saves = preload("res://scripts/saves_screen.gd")
 
 var state
 var t := 0.0
@@ -17,11 +18,16 @@ var options: Array = []      # [{"id", "label"}]
 var labels: Array = []
 var idx := 0
 var busy := false
+var saves: Control          # tela de jogos salvos aberta
+var menu: VBoxContainer
 
 
 func _ready() -> void:
 	state = get_node("/root/RunState")
 	Som.music("title")
+	if state.in_game:              # voltou do mapa: guarda e fecha o jogo atual
+		state.save_game()
+		state.in_game = false
 	var args := OS.get_cmdline_user_args()
 	if "--level" in args:
 		for a in args:
@@ -103,27 +109,38 @@ func _build() -> void:
 	plaque.position = Vector2(92, 312)
 	add_child(plaque)
 
+	menu = VBoxContainer.new()
+	menu.add_theme_constant_override("separation", 6)
+	Ui.place(menu, 0.0, 0.0, 110, 410, 540, 640)
+	add_child(menu)
+	_fill_menu()
+	var help := Ui.label(15, Color(1, 0.95, 0.85, 0.7), 4)
+	help.text = "↑/↓ escolher · Enter confirmar   |   Jogo: A/D mover · Espaço pular · J atacar · L dash · K raio · Q especial · E falar"
+	Ui.place(help, 0.0, 1.0, 40, -40, 1240, -14)
+	add_child(help)
+	if "--saves" in OS.get_cmdline_user_args():
+		_open_saves("load")
+	elif "--autoplay" in OS.get_cmdline_user_args():
+		get_tree().create_timer(1.0).timeout.connect(func(): _start(1, true))
+
+
+func _fill_menu() -> void:
+	for l in labels:
+		l.queue_free()
+	labels = []
+	idx = 0
 	options = []
 	if state.has_save():
 		options.append({"id": "continue", "label": "Continuar"})
+		options.append({"id": "saves", "label": "Jogos salvos"})
 	options.append({"id": "new", "label": "Novo jogo"})
 	options.append({"id": "quit", "label": "Sair"})
-	var menu := VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 10)
-	Ui.place(menu, 0.0, 0.0, 110, 410, 540, 610)
-	add_child(menu)
 	for o in options:
 		var l := Ui.label(32, Ui.CREAM, 8)
 		l.text = o["label"]
 		menu.add_child(l)
 		labels.append(l)
-	var help := Ui.label(15, Color(1, 0.95, 0.85, 0.7), 4)
-	help.text = "↑/↓ escolher · Enter confirmar   |   Jogo: A/D mover · Espaço pular · J atacar · L dash · K raio · Q especial · E falar"
-	Ui.place(help, 0.0, 1.0, 40, -40, 1240, -14)
-	add_child(help)
 	_update_menu()
-	if "--autoplay" in OS.get_cmdline_user_args():
-		get_tree().create_timer(1.0).timeout.connect(func(): _choose("new"))
 
 
 func _glow(at: Vector2, size: float, color: Color) -> TextureRect:
@@ -165,7 +182,7 @@ func _process(delta: float) -> void:
 		rift_glow.modulate.a = 0.25 + 0.1 * sin(t * 1.4) + (0.55 * maxf(0.0, sin(f * 26.0)) if f < 0.35 else 0.0)
 	title.modulate = Color(1, 1, 1) * (1.0 + 0.06 * sin(t * 2.0))
 	title.scale = Vector2.ONE * (1.0 + 0.012 * sin(t * 1.3))     # respira devagar
-	if busy:
+	if busy or saves != null:
 		return
 	if Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("move_right"):
 		Som.play("ui_move")
@@ -187,12 +204,38 @@ func _choose(id: String) -> void:
 		"quit":
 			get_tree().quit()
 		"continue":
-			busy = true
-			state.load_game()
-			Ui.fade_to(self, "res://map.tscn")
+			_start(state._last_slot(), false)
+		"saves":
+			_open_saves("load")
 		"new":
-			busy = true
-			state.new_game()
-			state.seen_intro = true
-			state.pending_dialogue = {"lines": Data.INTRO, "next": "res://map.tscn"}
-			Ui.fade_to(self, "res://dialogue.tscn")
+			if state.has_save():
+				_open_saves("new")
+			else:
+				_start(1, true)
+
+
+func _open_saves(mode: String) -> void:
+	saves = Saves.new()
+	add_child(saves)
+	saves.open(state, mode)
+	saves.chosen.connect(_start)
+	saves.closed.connect(func():
+		saves.queue_free()
+		await get_tree().process_frame
+		saves = null
+		_fill_menu())
+
+
+func _start(n: int, is_new: bool) -> void:
+	if busy:
+		return
+	busy = true
+	if is_new:
+		state.new_game(n)
+		state.seen_intro = true
+		state.pending_dialogue = {"lines": Data.INTRO, "next": "res://map.tscn"}
+		Ui.fade_to(self, "res://dialogue.tscn")
+	elif state.load_game(n):
+		Ui.fade_to(self, "res://map.tscn")
+	else:
+		busy = false

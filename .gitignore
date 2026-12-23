@@ -20,3 +20,5 @@ __pycache__/
 # abertura: quadros e vídeo intermediários (o resultado fica em assets/intro.ogv)
 art_src/intro_anim/out/
 art_src/intro_anim/music/
+# objetos 3D da abertura: render.sh recria com intro_itens/make_itens.py
+art_src/intro_anim/assets/itens.json

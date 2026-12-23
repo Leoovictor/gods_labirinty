@@ -45,6 +45,8 @@ var shop_talk: Label
 func _ready() -> void:
 	state = get_node("/root/RunState")
 	Som.music("map")
+	if state.in_game:
+		state.save_game()           # chegar ao mapa sempre salva
 	auto = "--autoplay" in OS.get_cmdline_user_args()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build()

@@ -12,7 +12,8 @@ export async function loadAll() {
   for (let i = 0; i < 8; i++) want.push(['oracle_' + i]);
   for (let i = 1; i <= 8; i++) want.push(['portal_idle_0' + i]);
   for (const k of ['idle', 'walk', 'run', 'jump']) for (let i = 1; i <= 4; i++) want.push([`zeus_pf_${k}_0${i}`]);
-  for (const g of (new URLSearchParams(location.search).get('gods') || 'xango,ogum,iansa,oxala').split(',')) for (let i = 1; i <= 4; i++) want.push([`god_${g}_idle_0${i}`]);
+  for (const g of (new URLSearchParams(location.search).get('gods') || 'xango,ogum,iansa,oxala').split(',')) if (!['tupa', 'jaci', 'iara', 'curupira'].includes(g)) for (let i = 1; i <= 4; i++) want.push([`god_${g}_idle_0${i}`]);   // sem objeto 3D: usa o sprite
+  A.itens = await (await fetch(BASE + 'itens.json')).json();      // objetos 3D dos deuses (art_src/intro_itens)
   await Promise.all(want.map(async ([n]) => { A[n] = await tex(n); }));
   return A;
 }

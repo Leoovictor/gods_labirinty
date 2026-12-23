@@ -25,8 +25,20 @@ export function face(m, cam) { const p = new THREE.Vector3(); m.updateWorldMatri
 const COLS = { xango: '#ff6a2a', ogum: '#4fd6a0', iansa: '#e070ff', oxala: '#bcc8ff',
                tupa: '#ffe36b', jaci: '#c8b8ff', iara: '#3fe0d0', curupira: '#ff6a3d' };
 export const GOD_IDS = (new URLSearchParams(location.search).get('gods') || 'xango,ogum,iansa,oxala').split(',');
-const SPOTS = [[-1.7, -1.0], [1.7, -1.0], [-1.7, -4.6], [1.7, -4.6]];
+const SPOTS = [[-1.7, -1.0], [1.7, -1.0], [-2.75, -4.2], [2.75, -4.2]];
 const GODS = GOD_IDS.map((k, i) => ({ k, col: COLS[k] || '#ffffff', x: SPOTS[i][0], z: SPOTS[i][1] }));
+
+// Objeto sagrado em cubinhos (itens.json): gira devagar sobre o altar
+function relic(d, height) {
+  const g = new THREE.BufferGeometry(), c = new THREE.Color(), col = new Float32Array(d.col.length);
+  for (let i = 0; i < d.col.length; i += 3) { c.setRGB(d.col[i] / 255, d.col[i + 1] / 255, d.col[i + 2] / 255, THREE.SRGBColorSpace); col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(d.idx);
+  g.scale(height / d.h, height / d.h, height / d.h); g.computeVertexNormals();
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .05 });
+  m.userData.k = { value: 0 };                      // luz própria nas cores do objeto quando o fogo acende
+  m.onBeforeCompile = s => { s.uniforms.uK = m.userData.k; s.fragmentShader = 'uniform float uK;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * uK;'); };
+  const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o;
+}
 
 export function buildTemple(A) {
   const scene = new THREE.Scene();
@@ -69,6 +81,7 @@ export function buildTemple(A) {
 
   // —— o Oráculo ——
   const oracle = sprite(A, 'oracle_0'); oracle.position.set(-.95, 0, 1.55); scene.add(oracle);
+  const oLight = new THREE.PointLight('#ffb070', 5, 4.5, 1.6); oLight.position.set(-.5, 2.3, 3.6); scene.add(oLight);   // o vigia lê bem em todos os planos
   const oBlob = blob(.45, .55); oBlob.position.set(-.95, .01, 1.55); scene.add(oBlob);
 
   // —— quatro altares com os Orixás (presos na sombra até o fogo acender) ——
@@ -82,8 +95,8 @@ export function buildTemple(A) {
     const f = fire(.8, { i: 2.4, seed: 3 + i }); f.position.set(pyreX, 2.38, .55); grp.add(f);
     const gl = glow(g.col, 1.6, .5); gl.position.set(pyreX, 2.8, .55); grp.add(gl);
     const L = new THREE.PointLight(g.col, 0, 11, 1.6); L.position.set(pyreX, 2.9, .9); L.castShadow = true; L.shadow.mapSize.set(512, 512); L.shadow.bias = -.004; grp.add(L);
-    const god = sprite(A, `god_${g.k}_idle_01`, 1 / 40); god.position.set(0, .7, 0); grp.add(god);
-    return { ...g, grp, f, gl, L, god, pyreX };
+    const item = A.itens[g.k], god = item ? relic(item, 1.45) : sprite(A, `god_${g.k}_idle_01`, 1 / 40); god.position.set(0, .7, 0); grp.add(god);
+    return { ...g, grp, f, gl, L, god, item, pyreX };
   });
 
   // —— ar do templo: brasas que sobem do braseiro e poeira suspensa; fumaça de sombra em volta dos deuses presos ——
@@ -108,6 +121,12 @@ export function buildTemple(A) {
       g.f.userData.update(t, cam, k * (1 + .25 * Math.max(0, 1 - (t - T.fires[i]) * 2) * (shot.id === 'gods' ? 1 : 0)));
       g.gl.material.opacity = k; g.gl.visible = k > .01;
       g.L.intensity = k * 14 * flick(t, i * 1.7);
+      if (g.item) {        // apagado: pousado no altar, na penumbra; aceso: sobe e balança (nunca fica de lado)
+        g.god.material.color.setScalar(lerp(.35, .42, k)); g.god.material.userData.k.value = lerp(.015, .3, k);
+        g.god.position.y = .78 + k * (.34 + Math.sin(t * 1.7 + i) * .06);
+        g.god.rotation.y = (g.x < 0 ? .35 : -.35) + Math.sin(shot.id === 'gods' || shot.id === 'end' ? Math.max(0, t - T.fires[i]) * 1.5 : 0) * .8 * (g.x < 0 ? -1 : 1);
+        return;
+      }
       g.god.material.color.setScalar(lerp(.16, (g.k === 'oxala' || g.k === 'jaci') ? .78 : 1, k));
       g.god.userData.set(`god_${g.k}_idle_0${1 + Math.floor(t * 4 + i) % 4}`);
       face(g.god, cam);
@@ -119,8 +138,9 @@ export function buildTemple(A) {
 
     // Oráculo: parado → mão sobre o fogo (visão) → braços erguidos no final
     let f = 'oracle_' + (Math.floor(t * 1.6) % 2);
+    if (shot.id === 'oracle' && t > shot.a + 1.5) f = 'oracle_4';     // estende a mão sobre o fogo
     if (shot.id === 'gods') f = 'oracle_2';                          // ajoelhado diante dos deuses
-    if (shot.id === 'end') f = t > shot.a + 1.0 ? 'oracle_3' : 'oracle_2';  // levanta os braços
+    if (shot.id === 'end') f = t > shot.a + .6 ? 'oracle_3' : 'oracle_2';  // levanta os braços
     oracle.userData.set(f); oracle.scale.x = 1; face(oracle, cam);
 
     // —— câmera ——
@@ -129,17 +149,17 @@ export function buildTemple(A) {
       cam.position.set(lerp(-1.2, -.6, k), lerp(19.5, 15.5, k), lerp(19, 14.6, k)); look.set(0, 0, lerp(-2.6, -1.8, k));
       post.dof.focus = cam.position.distanceTo(V3(0, 1, 2.2)); post.dof.aper = 120;
     } else if (shot.id === 'oracle') { // 3/4 médio-alto, quase parado
-      const k = seg(t, 4.8, 9.6);
+      const k = seg(t, shot.a, shot.b);
       cam.position.set(lerp(-.2, .2, k), lerp(3.0, 2.8, k), lerp(8.4, 7.8, k)); look.set(-.3, 1.0, 1.8);
       post.dof.focus = cam.position.distanceTo(V3(-.6, 1, 1.8)); post.dof.aper = 220;
     } else if (shot.id === 'gods') {   // puxada ascendente pelo corredor
       const k = ss(seg(t, shot.a, shot.b));
-      cam.position.set(Math.sin(k * 1.2) * .5, lerp(5.0, 11.5, k), lerp(11.0, 15.5, k)); look.set(0, lerp(1.6, .6, k), lerp(-2.2, -2.6, k));
-      post.dof.focus = cam.position.distanceTo(V3(0, 1.5, lerp(-1.8, -2.8, k))); post.dof.aper = lerp(260, 120, k);
+      cam.position.set(Math.sin(k * 1.2) * .5, lerp(5.0, 8.6, k), lerp(11.4, 13.6, k)); look.set(0, lerp(1.3, .7, k), lerp(-1.6, -1.6, k));
+      post.dof.focus = cam.position.distanceTo(V3(0, 1.5, lerp(-1.8, -2.8, k))); post.dof.aper = lerp(150, 80, k);
     } else {                           // final: o plano 1 de novo, agora aceso
       const k = ss(seg(t, shot.a, shot.b));
-      cam.position.set(lerp(-.3, 0, k), lerp(11.5, 16.5, k), lerp(15.5, 17.5, k)); look.set(0, 0, lerp(-2.6, -2.2, k));
-      post.dof.focus = cam.position.distanceTo(V3(0, 1, 0)); post.dof.aper = 110;
+      cam.position.set(lerp(-.3, 0, k), lerp(7.4, 9.6, k), lerp(12.4, 14.4, k)); look.set(0, .6, lerp(-1.2, -1.4, k));
+      post.dof.focus = cam.position.distanceTo(V3(0, 1, .6)); post.dof.aper = 60;
     }
     cam.lookAt(look); post.dof.maxCoc = 20;
     // luz geral: o templo fica mais claro conforme os deuses voltam

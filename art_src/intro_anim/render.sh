@@ -5,6 +5,7 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; GAME="$(cd "$HERE/../.." && pwd)"
 GODS="${1:-tupa,jaci,iara,curupira}"
 # a trilha vem do comercial: art_src/intro_anim/music/score.wav (fora do git; copie de ~/comercial-labyrinth/music) ou SCORE=<arquivo>
+~/lemo-opuscar/.venv/bin/python "$HERE/../intro_itens/make_itens.py"
 for g in ${GODS//,/ }; do cp "$GAME"/assets/god_${g}_idle_0[1-4].png "$HERE/assets/"; done
 mkdir -p "$HERE/out"; rm -rf "$HERE/out/frames"; mkdir -p "$HERE/out/frames"
 (cd ~/lemo-opuscar && node core/render/video.mjs "$HERE" --fps 30 --size 1280x720 --q "gods=$GODS" --out "$HERE/out/intro.mp4")

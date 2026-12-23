@@ -30,7 +30,7 @@ window.render = async t => {
   temple.update(t, shot, camera, post, renderer);
   // entra do preto e volta ao preto no fim (a tela inicial do jogo aparece em seguida)
   V.fade.value = clamp(t / 1.2) * (1 - clamp((t - T.out) / (DUR - T.out)));
-  post.dof.tiltAmt = 15; post.dof.tiltC = .5; post.dof.tiltW = .1; post.dof.tiltF = .3; post.dof.maxCoc = Math.max(post.dof.maxCoc, 22);
+  post.dof.tiltAmt = shot.id === 'end' || shot.id === 'gods' ? 5 : 15; post.dof.tiltC = .5; post.dof.tiltW = .1; post.dof.tiltF = .3; post.dof.maxCoc = Math.max(post.dof.maxCoc, 22);
   post.composer.render();
 };
 window.READY = true;

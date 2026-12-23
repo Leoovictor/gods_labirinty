@@ -1,23 +1,33 @@
 extends Node
-## Estado do jogo que sobrevive entre telas e tentativas (autoload "RunState"), com save em user://save.json.
+## Estado do jogo que sobrevive entre telas e tentativas (autoload "RunState"), com três jogos salvos.
 ## Paralelo JS: é como um módulo singleton + localStorage.
 
 const Data = preload("res://scripts/data.gd")
 const Weapons = preload("res://scripts/weapons.gd")
+const Ui = preload("res://scripts/ui.gd")
 const MAX_LIVES := 3
-## Os testes automáticos (--autoplay) usam outro arquivo para não mexer no save de quem joga.
-## Qualquer flag de teste (--autoplay, --map, --shoptest...) usa o save de teste: o jogo de verdade nunca é tocado.
+## SAVES: três espaços (user://save_1..3.json), gravados sozinhos. Cada gravação guarda a anterior em .bak.
+## Qualquer flag de teste (--autoplay, --map, --shoptest...) usa saves de teste: o jogo de verdade nunca é tocado.
 ## --save=<nome> dá um save próprio a cada teste, para rodar vários ao mesmo tempo.
-var SAVE_PATH := _save_path()
+const SLOTS := 3
+var slot := 1                      # espaço em uso
+var in_game := false               # jogando (conta o tempo e salva ao fechar a janela)
+var play_time := 0.0               # segundos jogados neste espaço
 
 
-static func _save_path() -> String:
+static func _test_name() -> String:
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--save="):
-			return "user://save_test_%s.json" % a.substr(7).validate_filename()
-	return "user://save_test.json" if not args.is_empty() else "user://save.json"
+			return "save_test_%s" % a.substr(7).validate_filename()
+	return "save_test" if not args.is_empty() else ""
 
+
+static func slot_path(n: int) -> String:
+	var test := _test_name()
+	if test != "":
+		return "user://%s%s.json" % [test, "" if n == 1 else "_%d" % n]
+	return "user://save_%d.json" % n
 
 
 # Progresso (salvo)
@@ -48,6 +58,9 @@ var pending_dialogue := {}         # {"lines": [...], "next": "res://map.tscn", 
 
 
 func _ready() -> void:
+	if _test_name() == "":
+		_migrate("user://save.json", slot_path(1))
+	slot = _last_slot()
 	_add_action("move_left", [KEY_A, KEY_LEFT], [JOY_BUTTON_DPAD_LEFT], -1.0)
 	_add_action("move_right", [KEY_D, KEY_RIGHT], [JOY_BUTTON_DPAD_RIGHT], 1.0)
 	_add_action("move_up", [KEY_W, KEY_UP], [JOY_BUTTON_DPAD_UP])
@@ -234,7 +247,14 @@ func lose_life() -> bool:
 	return lives > 0
 
 
-func new_game() -> void:
+func new_game(n := 0) -> void:
+	if n > 0:
+		slot = n
+		delete_slot(n)
+	in_game = false
+	play_time = 0.0
+	pending_deep = {}
+	run_count = 0
 	energia = 0
 	shop = {}
 	weapons = Weapons.START.duplicate()
@@ -253,28 +273,127 @@ func new_game() -> void:
 	map_node = 0
 	phase = 1
 	save_game()
+	in_game = true
+
+
+# ---------------------------------------------------------------- Saves
+
+## Jogo de antes dos três espaços: vira o espaço 1 (o arquivo antigo fica guardado como .antigo).
+static func _migrate(old: String, to: String) -> void:
+	if not FileAccess.file_exists(old) or FileAccess.file_exists(to):
+		return
+	if DirAccess.copy_absolute(old, to) == OK:
+		DirAccess.rename_absolute(old, old + ".antigo")
+
+
+static func _parse(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var js := JSON.new()
+	if js.parse(FileAccess.get_file_as_string(path)) != OK or typeof(js.data) != TYPE_DICTIONARY:
+		return {}
+	return js.data
+
+
+## Conteúdo do espaço n, ou {} se está vazio. Arquivo estragado: vale a gravação anterior.
+func read_slot(n: int) -> Dictionary:
+	var d := _parse(slot_path(n))
+	return d if not d.is_empty() else _parse(slot_path(n) + ".bak")
 
 
 func has_save() -> bool:
-	return FileAccess.file_exists(SAVE_PATH)
+	for n in range(1, SLOTS + 1):
+		if not read_slot(n).is_empty():
+			return true
+	return false
+
+
+## Espaço gravado por último (para o "Continuar"); 1 se não há nenhum.
+func _last_slot() -> int:
+	var best := 1
+	var when := -1.0
+	for n in range(1, SLOTS + 1):
+		var d := read_slot(n)
+		if not d.is_empty() and float(d.get("saved_at", 0)) > when:
+			when = float(d.get("saved_at", 0))
+			best = n
+	return best
+
+
+func delete_slot(n: int) -> void:
+	for p in [slot_path(n), slot_path(n) + ".bak", slot_path(n) + ".tmp"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+
+
+func _process(delta: float) -> void:
+	if in_game and not get_tree().paused:
+		play_time += delta / maxf(0.05, Engine.time_scale)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and in_game:
+		save_game()
 
 
 func save_game() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var path := slot_path(slot)
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if f == null:
+		push_warning("Não deu para salvar em " + path)
 		return
 	f.store_string(JSON.stringify({
+		"version": 2, "saved_at": Time.get_unix_time_from_system(), "play_time": play_time, "map_node": map_node,
 		"energia": energia, "shop": shop, "weapons": weapons, "rescued": rescued, "unlocked_heroes": unlocked_heroes, "hero": hero,
 		"bolt_unlocked": bolt_unlocked, "bonus_hp": bonus_hp, "special_rate": special_rate, "seen_intro": seen_intro, "tutorial_done": tutorial_done, "relics": relics, "build": build, "best_scores": best_scores,
 	}))
+	f.close()
+	# grava ao lado e só então troca: faltar luz no meio não estraga o jogo salvo
+	if not _parse(path).is_empty():
+		DirAccess.copy_absolute(path, path + ".bak")
+	if DirAccess.rename_absolute(path + ".tmp", path) == OK and in_game:
+		_saved_toast()
 
 
-func load_game() -> void:
-	if not has_save():
-		return
-	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-	if typeof(d) != TYPE_DICTIONARY:
-		return
+var _toast: PanelContainer
+var _toast_tw: Tween
+
+## Aviso pequeno no canto: o jogo acabou de ser salvo.
+func _saved_toast() -> void:
+	if _toast == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 90
+		add_child(layer)
+		_toast = Ui.panel(Color(Ui.INDIGO, 0.88), Ui.GOLD, 2)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		_toast.add_child(row)
+		var icon := Ui.pixel_rect(load("res://assets/icon_energy.png"))
+		icon.custom_minimum_size = Vector2(22, 22)
+		row.add_child(icon)
+		var l := Ui.label(16, Ui.CREAM, 4)
+		l.text = "Jogo salvo"
+		row.add_child(l)
+		layer.add_child(_toast)
+		Ui.place(_toast, 1.0, 0.0, -170, 92, -20, 130)
+	if _toast_tw:
+		_toast_tw.kill()
+	_toast.modulate.a = 0.0
+	_toast_tw = _toast.create_tween()
+	_toast_tw.tween_property(_toast, "modulate:a", 1.0, 0.2)
+	_toast_tw.tween_interval(1.1)
+	_toast_tw.tween_property(_toast, "modulate:a", 0.0, 0.5)
+
+
+## Carrega o espaço n (ou o que está em uso). Devolve false se está vazio.
+func load_game(n := 0) -> bool:
+	if n > 0:
+		slot = n
+	var d := read_slot(slot)
+	if d.is_empty():
+		return false
+	in_game = true
+	play_time = float(d.get("play_time", 0.0))
 	energia = int(d.get("energia", d.get("dracmas", 0)))   # saves antigos: dracmas viram energia
 	shop = d.get("shop", {})
 	energia += 40 * int(d.get("potions", 0))      # saves antigos: as ânforas avulsas viram energia (o preço delas)
@@ -294,7 +413,11 @@ func load_game() -> void:
 	build = d.get("build", [])
 	best_scores = d.get("best_scores", {})
 	lives = max_lives()
-	map_node = rescued.size()
+	map_node = clampi(int(d.get("map_node", rescued.size())), 0, Data.PHASES.size())
+	flask = flask_max()
+	run_count = 0
+	pending_deep = {}
+	return true
 
 
 ## Abre a tela de diálogo e, no fim, vai para `next`.
