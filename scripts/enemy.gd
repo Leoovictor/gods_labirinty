@@ -186,6 +186,16 @@ func _setup_boss() -> void:
 	pass
 
 
+## Chefe furioso: abaixo de metade da vida (ou sempre, na segunda forma).
+func enraged() -> bool:
+	return hp * 2 < max_hp
+
+
+## Dica quando os golpes batem na couraça.
+func tip() -> String:
+	return DataS.BOSSES[game.phase_info["boss"]]["tip"]
+
+
 ## Orbe devolvido acertou o chefe: a couraça abre.
 func orb_returned() -> void:
 	dazed_t = maxf(dazed_t, 1.6)
@@ -335,17 +345,17 @@ func _walk(delta: float, dx: float, dy: float) -> void:
 				if kind == "boss":
 					_unstick(delta, dx, dy)
 				var reach := (half.x + 0.9) * (1.0 if kind != "boss" else 0.8)
-				var enraged := kind == "boss" and hp * 2 < max_hp
+				var furious := kind == "boss" and enraged()
 				if absf(dx) < reach and absf(dy) < 2.0 * scale_f and attack_cd <= 0.0:
 					attacks += 1
-					if kind == "boss" and attacks % (2 if enraged else 3) == 0:
+					if kind == "boss" and attacks % (2 if furious else 3) == 0:
 						state = "slam"
 						state_t = 0.0
 						velocity.y = 13.0
 						velocity.x = facing * 3.0
 					else:
 						state = "windup"
-						state_t = (0.42 if enraged else 0.6) if kind == "boss" else (0.3 if kind == "wolf" else 0.5)
+						state_t = (0.42 if furious else 0.6) if kind == "boss" else (0.3 if kind == "wolf" else 0.5)
 						velocity.x = 0.0
 				elif attack_cd <= 0.0 and kind == "boss" and dy > 1.5 and absf(dx) < 9.0 and randf() < 0.03:
 					_ranged()          # herói em cima de uma laje: o Guardião atira orbes para cima
@@ -683,7 +693,7 @@ func _blocked(dmg: int) -> void:
 	Som.play("parry", -12.0, 0.1, 0.7)
 	blocked_hits += 1
 	if blocked_hits == 3 or blocked_hits % 12 == 0:
-		game.hud.toast(DataS.BOSSES[game.phase_info["boss"]]["tip"])
+		game.hud.toast(tip())
 	_update_bar()
 	if hp <= 0:
 		_die(0.0, true)

@@ -103,6 +103,26 @@ func _think(delta: float) -> void:
 			print("BOSS x=%.2f y=%.2f estado=%s | heroi x=%.2f y=%.2f | dist=%.2f" % [game.boss.global_position.x, game.boss.global_position.y,
 				game.boss.state, pl.global_position.x, pl.global_position.y, absf(game.boss.global_position.x - pl.global_position.x)])
 		return
+	if ("--hammertest" in OS.get_cmdline_user_args() or "--hammerhit" in OS.get_cmdline_user_args()) and game.boss != null \
+			and is_instance_valid(game.boss) and game.boss.form == 2 and game.boss.reborn_t < 0.0:
+		# teste: herói parado longe do Thrym; --hammertest apara o martelo, --hammerhit deixa acertar
+		var bs = game.boss
+		for a in ["move_left", "move_right", "attack", "jump", "bolt", "special", "dash", "parry"]:
+			if Input.is_action_pressed(a) and (a != "parry" or bs.hammer == null or bs.hammer_parried):
+				Input.action_release(a)
+		pl.hp = pl.max_hp
+		if bs.hammer == null and not bs.state.begins_with("x_"):
+			pl.global_position.x = bs.arena.x + 2.0
+			bs.global_position.x = bs.arena.x + 9.0
+			if bs.pinned_t <= 0.0:
+				bs.state = "chase"
+				bs.attack_cd = 0.0
+				bs.move_cd = 0.0
+		elif bs.hammer != null and "--hammertest" in OS.get_cmdline_user_args() and not bs.hammer_parried and absf(bs.hammer.position.x - pl.global_position.x) < 1.9 and not Input.is_action_pressed("parry"):
+			Input.action_press("parry")
+		if Engine.get_physics_frames() % 10 == 0:
+			print("MARTELO estado=%s x=%s volta=%s aparado=%s hp=%d" % [bs.state, bs.hammer.position.x if bs.hammer != null else -1.0, bs.hammer_back, bs.hammer_parried, bs.hp])
+		return
 	if "--hurtlog" in OS.get_cmdline_user_args() and pl.hurt_t > 0.85:
 		print("HEROI ATINGIDO frame=%d" % Engine.get_physics_frames())
 	if "--god" in OS.get_cmdline_user_args():
@@ -255,6 +275,11 @@ func _think(delta: float) -> void:
 			and absf(b.global_position.x - p.x) < 5.0 and jump_hold <= 0.0:
 		Input.action_press("jump")     # pula a onda de choque do salto do Guardião
 		jump_hold = 0.5
+	if b != null and is_instance_valid(b) and not b.dead and b.hammer != null and not b.hammer_parried:
+		var hx: float = b.hammer.position.x - p.x
+		if absf(hx) < 1.9 and hx * b.hammer_dir < 0.0 and pl.parry_cd <= 0.0:
+			Input.action_press("parry")          # martelo arremessado: apara em cima da hora
+			return
 	if b != null and is_instance_valid(b) and not b.dead and b.aggro:
 		# desvia dos perigos do chefe: colunas do céu, ondas no chão e investida
 		for c in b.columns:

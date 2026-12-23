@@ -9,7 +9,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Art = preload("res://scripts/art.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const EnemyScript = preload("res://scripts/enemy.gd")
-const BossScript = preload("res://scripts/boss.gd")
+const BossScript = preload("res://scripts/boss_reborn.gd")
 const TentacleScript = preload("res://scripts/tentacle.gd")
 const ArenaScript = preload("res://scripts/arena.gd")
 const Rooms = preload("res://scripts/rooms.gd")
@@ -1359,6 +1359,14 @@ func spawn_enemy_shot(from: Vector3, dir: Vector3, dmg: int, color := Color("#ff
 	var trail := Fx.embers(color.lightened(0.3), 16, Vector3(0.1, 0.1, 0.05), 0.5, 0.3, 3.0)
 	n.add_child(trail)
 	enemy_shots.append({"node": n, "vel": dir * speed, "life": 3.0, "dmg": dmg, "color": color, "owner": owner, "ball": ball, "light": l})
+
+
+## Some com os tiros inimigos no ar (o chefe caiu).
+func drop_enemy_shots() -> void:
+	for sh in enemy_shots:
+		Fx.burst(level_root, (sh["node"] as Node3D).position, sh["color"], 10, 3.0, 0.3)
+		(sh["node"] as Node3D).queue_free()
+	enemy_shots.clear()
 
 
 func _update_enemy_shots(delta: float) -> void:

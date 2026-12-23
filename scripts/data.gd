@@ -29,19 +29,27 @@ static var PHASES: Array = CHAPTER3_PHASES if CURRENT_CHAPTER == 3 else CHAPTER1
 static var HERO_ORDER: Array = ["zeus", "xango", "ogum", "iansa", "oxala"] if CURRENT_CHAPTER == 3 \
 	else ["zeus", "curupira", "iara", "jaci", "tupa"]
 
-## CHEFES (scripts/boss.gd): um por fase, cada vez mais difícil. "tip" aparece quando os golpes batem na couraça.
+## CHEFES (scripts/boss.gd): um por fase, cada vez mais difícil. "second" = a forma com que ele volta (scripts/boss_reborn.gd). "tip" aparece quando os golpes batem na couraça.
 const BOSSES := {
 	"jarl": {"name": "Jarl Draugr", "title": "O senhor dos mortos do gelo", "hp": 320, "damage": 18, "contact": 9,
 		"half": Vector2(0.8, 1.5), "fps": 6.0, "color": "#b89cff",
+		"second": {"name": "Jarl, o Rei Sob a Névoa", "title": "Nem a morte o quis", "hp": 280, "damage": 21, "color": "#c06bff",
+			"tip": "Agora são três espadadas: apare (F) as três! Se ele afundar na névoa, vire-se: ele surge nas suas costas."},
 		"tip": "A couraça de sombra protege o Jarl! Apare (F) a espada, pule a onda do salto ou devolva o orbe."},
 	"volva": {"name": "Völva do Gelo", "title": "A vidente que congelou o rio", "hp": 460, "damage": 18, "contact": 10,
 		"half": Vector2(0.6, 1.45), "fps": 6.0, "color": "#7fe8ff",
+		"second": {"name": "Völva, Raiz do Inverno", "title": "Três rostos, uma só verdade", "hp": 380, "damage": 21, "color": "#58d0ff",
+			"tip": "Só a verdadeira ilumina o chão: devolva o orbe dela. Na cortina de gelo, corra para a brecha; depois ela fica exausta."},
 		"tip": "Devolva o orbe (F ou J) para derrubar a Völva, ou sobreviva à chuva de gelo: depois dela, ela fica exausta."},
 	"hati": {"name": "Hati", "title": "O lobo que caça a lua", "hp": 600, "damage": 22, "contact": 12,
 		"half": Vector2(1.45, 1.05), "fps": 11.0, "color": "#cfd8ff",
+		"second": {"name": "Hati, o que Engoliu a Lua", "title": "A noite tem dentes", "hp": 480, "damage": 25, "color": "#9fc4ff",
+			"tip": "Saia de onde ele vai cair e pule as ondas: se errar os saltos, Hati fica tonto. As investidas agora são três."},
 		"tip": "Pule ou atravesse a investida com o dash: Hati bate na parede e fica tonto. Aparar (F) a mordida também funciona."},
 	"thrym": {"name": "Thrym", "title": "O gigante que roubou o trovão", "hp": 800, "damage": 26, "contact": 14,
 		"half": Vector2(1.2, 2.0), "fps": 5.0, "color": "#ffe36b",
+		"second": {"name": "Thrym, Coroa de Trovões", "title": "O trovão agora mora nele", "hp": 640, "damage": 29, "color": "#ffc93c",
+			"tip": "Pule o martelo ou apare (F) no instante certo: ele volta contra Thrym. A pancada agora é dupla."},
 		"tip": "Pule as ondas da pancada: o martelo fica preso no chão. Ou apare (F) o golpe; furioso, ele dá dois seguidos."},
 }
 ## Vilões comuns ficam mais fortes a cada fase (1..4): vida, dano e ondas dos portais.

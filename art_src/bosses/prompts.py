@@ -43,3 +43,39 @@ SHEETS = [
          "front with a yellow spark, 3) hammer stuck in the ground, 4) roaring with arms open. Row 4: 1) down on one knee, dizzy, 2) on one knee, "
          "leaning the other way, 3) falling, 4) lying flat and defeated on the ground."),
 ]
+
+
+# ------------------------------------------------------------ SEGUNDA FORMA: o chefe cai e a sombra o levanta de novo.
+# boss_<id>2_sheet = as mesmas 16 poses; boss_<id>2_extra = levantar (4) + golpe novo (4), com a folha nova como referência.
+def reborn(name, who, rows, rise, move):
+    keep = ("The attached image is the sprite sheet of a boss of the game. Draw its SECOND FORM, reborn from the shadow after being defeated: clearly the "
+            "same creature, same pixel style, same proportions and size, but transformed and more terrifying: ")
+    same = ("The attached image is the sprite sheet of a boss of the game. Draw EXACTLY the same creature, same design, colours, size and pixel style, in new poses: ")
+    grid2 = GRID.replace("4 rows and 4 columns", "2 rows and 4 columns")
+    style = STYLE.replace("The attached image shows the small villains of the game: match their pixel style and palette, but this is a new, much bigger and more imposing BOSS. ", "")
+    old = next(s for s in SHEETS if s["name"] == f"boss_{name}_sheet")
+    return [dict(name=f"boss_{name}2_sheet", aspect="1:1", ref=f"boss_{name}_sheet.png", prompt=style + keep + who + " " + GRID + rows + " " + KEY),
+            dict(name=f"boss_{name}2_extra", aspect="16:9", ref=f"boss_{name}2_sheet.png", prompt=style + same + grid2 + "Row 1, rising from defeat: " + rise + " Row 2: " + move + " " + KEY)]
+
+
+ROWS = {s["name"].split("_")[1]: s["prompt"][s["prompt"].index("Row 1:"):].replace(KEY, "").strip() for s in SHEETS}
+SHEETS += (
+    reborn("jarl", "the helmet split open and replaced by a crown of black ice, the skull-like face burning with violet ghost flames, beard frozen into icicles, the cloak torn "
+           "into living shadow, the shield broken away, both hands on a longer sword of dark ice with a violet burning edge.", ROWS["jarl"].replace("its shield", "it"),
+           "1) lying face up on the ground, violet flames starting on the body; 2) on one knee, pushing up with the sword; 3) standing up, arms opening, flames bursting; 4) roaring at full power, sword raised.",
+           "sinking into shadow and coming back: 1) lowering into a puddle of violet mist, legs gone; 2) only the crown, eyes and shoulders above the mist; 3) bursting up out of the mist with the sword raised; 4) wide downward slash to the left.")
+    + reborn("volva", "the antler crown grown huge like bare winter branches, the eyes and mouth glowing white-cyan, one half of the face covered by a cracked ice mask, robes turned into black and deep blue "
+           "shadow with frozen shards floating around, the staff now topped with three bright ice crystals.", ROWS["volva"],
+           "1) lying on the ground, ice growing around; 2) lifted by the chest, arms hanging; 3) floating up, crystals lighting; 4) arms wide open at full power, head back.",
+           "splitting into illusions: 1) arms crossed over the chest; 2) body blurring into three overlapping silhouettes drawn with hard pixels; 3) one arm sweeping forward to the left, crystals flashing; 4) floating still, staff vertical in front, eyes bright.")
+    + reborn("hati", "it has swallowed the moon: a pale silver moonlight shines through cracks along the ribs and throat, mane of long ice spikes along the back, bigger fangs, both eyes blazing white-blue, "
+           "the broken chain now frozen and floating, black fur with glowing silver veins.", ROWS["hati"],
+           "1) lying on its side, silver light inside the ribs; 2) front legs pushing up, head low; 3) standing, spikes of ice growing from the back; 4) howling with the head up, chest blazing with moonlight.",
+           "great leap: 1) crouched low, all muscles tense, looking up; 2) leaping upward and forward to the left, body stretched; 3) falling with the front paws first; 4) landing hard with the front paws, ice cracking under them.")
+    + reborn("thrym", "the ice crown shattered and replaced by a crown of crackling yellow lightning, cracks full of yellow lightning all over the stone skin, eyes blazing yellow, the beard turned into "
+           "storm cloud, one shoulder armoured with black ice, the stone hammer now split and held together by lightning.", ROWS["thrym"],
+           "1) lying on the ground, lightning running in the cracks; 2) on one knee, leaning on the hammer; 3) standing up, lightning bursting from the shoulders; 4) roaring with arms wide, hammer in one hand.",
+           "hammer throw: 1) spinning the hammer behind the body; 2) throwing it forward to the left, arm extended, hammer leaving the hand; 3) waiting with EMPTY hands, one open hand forward calling the hammer back; 4) catching the hammer, leaning back.")
+    + [dict(name="martelo", aspect="1:1", ref="boss_thrym_sheet.png", prompt="Pixel art, same style as the attached sprite sheet. ONE single object, alone and centred: the giant two-handed stone war hammer of this giant, "
+            "split by cracks full of yellow lightning, seen exactly from the side, handle vertical, head on top. No character, no hands. " + KEY)]
+)

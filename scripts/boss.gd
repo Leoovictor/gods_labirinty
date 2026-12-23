@@ -1,6 +1,7 @@
 extends "res://scripts/enemy.gd"
 ## CHEFES: um por fase, cada um com seu padrão (dados em Data.BOSSES, arte em art_src/bosses). Todos têm a COURAÇA DE
 ## SOMBRA (enemy.gd): fora das janelas os golpes só tiram 20%. Abaixo de metade da vida ficam furiosos.
+## Quando caem, voltam numa SEGUNDA FORMA (scripts/boss_reborn.gd).
 ##   jarl   Jarl Draugr        aparar a espada · pular a onda do salto (fica preso) · devolver o orbe
 ##   volva  Völva do Gelo      flutua e atira orbes: devolver um derruba · depois da chuva de gelo ela desce, exausta
 ##   hati   Hati, lobo da lua  aparar a mordida · desviar da investida: ele bate na parede e fica tonto (furioso: 2 investidas)
@@ -50,10 +51,6 @@ func display_name() -> String:
 
 func _art_base() -> String:
 	return "boss_" + bid
-
-
-func enraged() -> bool:
-	return hp * 2 < max_hp
 
 
 func _physics_process(delta: float) -> void:
@@ -357,19 +354,23 @@ func _drop_columns(n: int, gap: float, delay: float) -> void:
 	for i in n:
 		var off := (i + 1) / 2 * (1 if i % 2 == 1 else -1)
 		var x := px + off * gap
-		if x < arena.x - half.x or x > arena.y + half.x:
-			continue
-		var mark := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(1.1, 1.0)
-		mark.mesh = q
-		var mat := Fx.glow_mat(Color(info["color"]), 0.8)
-		mark.material_override = mat
-		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mark.position = Vector3(x, floor_y + 0.12, 0.5)
-		mark.scale.y = 0.25
-		game.level_root.add_child(mark)
-		columns.append({"x": x, "t": delay + absi(off) * 0.09, "node": mark, "mat": mat, "done": false})
+		if x >= arena.x - half.x and x <= arena.y + half.x:
+			_add_column(x, delay + absi(off) * 0.09)
+
+
+## power: brilho do raio (muitos lado a lado precisam de menos, para não cegar); wide: largura.
+func _add_column(x: float, delay: float, power := 5.0, wide := 0.9) -> void:
+	var mark := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.1, 1.0)
+	mark.mesh = q
+	var mat := Fx.glow_mat(Color(info["color"]), 0.8)
+	mark.material_override = mat
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mark.position = Vector3(x, floor_y + 0.12, 0.5)
+	mark.scale.y = 0.25
+	game.level_root.add_child(mark)
+	columns.append({"x": x, "t": delay, "node": mark, "mat": mat, "done": false, "power": power, "wide": wide})
 
 
 func _add_wave(x: float, dir: float) -> void:
@@ -401,9 +402,9 @@ func _update_hazards(delta: float) -> void:
 			if float(c["t"]) <= 0.0:
 				c["done"] = true
 				c["t"] = 0.22
-				n.scale = Vector3(0.9, 9.0, 1.0)
+				n.scale = Vector3(c["wide"], 9.0, 1.0)
 				n.position.y = floor_y + 4.4
-				(c["mat"] as ShaderMaterial).set_shader_parameter("energy", 5.0)
+				(c["mat"] as ShaderMaterial).set_shader_parameter("energy", c["power"])
 				Fx.burst(game.level_root, Vector3(c["x"], floor_y + 0.2, 0.4), Color(info["color"]), 14, 5.0, 0.4)
 				Som.play("bolt", -9.0, 0.1, 0.8)
 				game.shake = maxf(game.shake, 0.3)

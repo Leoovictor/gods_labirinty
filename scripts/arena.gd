@@ -43,6 +43,7 @@ var weather: GPUParticles3D
 var base := {}                 # luz do labirinto antes da arena
 var bolt_t := 3.0
 var raged := false
+var hush := false              # chefe caído: escuridão e silêncio até a segunda forma
 
 
 func setup(g) -> void:
@@ -160,7 +161,7 @@ func _process(delta: float) -> void:
 	if intro:
 		_run_intro(delta)
 	if fighting and game.boss != null and is_instance_valid(game.boss) and not game.boss.dead:
-		if game.boss.raged and not raged:
+		if game.boss.raged and not raged and not hush:
 			raged = true
 			_tint(Color(theme["ambient"]).lerp(Color("#ff4a4a"), 0.3), 0.7, Color(theme["fog"]).lerp(Color("#5a1020"), 0.45), 0.026,
 				Color(theme["moon"]).lerp(Color("#ff8080"), 0.35), 0.7, color.lerp(Color("#ff5a3a"), 0.4), 0.8)
@@ -235,6 +236,8 @@ func shot() -> Dictionary:
 			var g: Vector3 = game.god_pivot.global_position
 			return {"x": g.x, "y": g.y + 1.2, "dist": 8.5, "yaw": 0.18, "rate": 5.0}
 		return _duel(p, b.global_position, 4.5)
+	if fighting and alive and b.reborn_t >= 0.0:
+		return {"x": lerpf(b.global_position.x, p.x, 0.25), "y": floor_y + b.half.y * 1.1 + 0.4, "dist": 8.5 + b.half.y * 1.6, "yaw": 0.0, "rate": 2.6}
 	if fighting and alive:
 		return _duel(p, b.global_position, 3.5)
 	return {}
@@ -244,6 +247,22 @@ func _duel(p: Vector3, b: Vector3, rate: float) -> Dictionary:
 	var dx := b.x - p.x
 	return {"x": p.x + clampf(dx, -22.0, 22.0) * 0.35, "y": maxf(p.y * 0.4 + floor_y * 0.6, floor_y) + 2.3,
 		"dist": 14.0 + clampf((absf(dx) - 7.0) * 0.32, 0.0, 3.8), "yaw": 0.0, "rate": rate}
+
+
+## O chefe caiu... a luz some da arena.
+func boss_fell() -> void:
+	hush = true
+	raged = true
+	weather.speed_scale = 0.15
+	_tint(Color("#1c1a30"), 0.35, Color("#05040c"), 0.045, Color("#404060"), 0.2, Color("#30284a"), 0.7)
+
+
+## ...e volta na cor da segunda forma.
+func boss_reborn(col: Color) -> void:
+	hush = false
+	color = col
+	weather.speed_scale = 2.6
+	_tint(col.lerp(Color("#5a2050"), 0.45), 0.72, col.lerp(Color("#180818"), 0.75), 0.026, col.lerp(Color.WHITE, 0.3), 0.85, col, 0.35)
 
 
 # ---------------------------------------------------------------- Miniplataformas

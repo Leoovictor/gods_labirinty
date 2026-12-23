@@ -96,6 +96,11 @@ vasos quebráveis e os altares das relíquias.
 
 - Nada cura sozinho: a cura é o **frasco de néctar (R)**, com 2 doses por tentativa (até 5 com Néctar Farto, na loja).
   Cada dose devolve metade da vida; levar um golpe enquanto bebe interrompe, sem gastar a dose.
+- **Chefes em duas formas** (`scripts/boss_reborn.gd`): quando a vida zera, o chefe cai, a sala escurece e a sombra o levanta com outra arte, outro nome, vida nova e janelas de ataque mais curtas. O deus só é libertado quando a segunda forma cai.
+  - Jarl: três espadadas (apare as três), afunda na névoa e surge nas suas costas.
+  - Völva: divide-se em três (só a verdadeira ilumina o chão) e cria uma cortina de gelo com uma brecha.
+  - Hati: três investidas que deixam gelo no chão; salta em cima de você e, se errar, fica tonto.
+  - Thrym: pancada dupla e martelo arremessado, que vai e volta: aparado, volta contra ele.
 - Voltam uma dose: portais destruídos, urnas amaldiçoadas e a fonte antes do chefe. Vasos e caixas soltam energia.
 - **Fim de jogo:** ao perder as 3 vidas, uma tela com arte do ChatGPT (`art_src/gameover/`): Zeus caído no labirinto,
   ou o poço do Oráculo escurecendo para os outros heróis, com pontos e tempo da tentativa; depois o Oráculo fala e volta ao mapa.
@@ -181,7 +186,7 @@ Capítulos: 1 · terra dos Orixás (este) · 2 · Brasil · último · o caminho
 godot --path . -- --autoplay --god --seed=2
 ```
 
-`--autoplay` joga sozinho (o fluxo inteiro, da tela inicial ao fim), `--level --phase=N --hero=xango` vai direto para uma fase, `--god` deixa Zeus invencível, `--boss` começa perto do chefe,
+`--autoplay` joga sozinho (o fluxo inteiro, da tela inicial ao fim), `--level --phase=N --hero=xango` vai direto para uma fase, `--god` deixa Zeus invencível, `--boss` começa perto do chefe, `--form2` vai logo à segunda forma, `--hammertest`/`--hammerhit` provam o martelo do Thrym,
 `--seed=N` repete o mesmo labirinto e `--debug` imprime o estado no terminal.
 
 ## O que faz o visual parecer HD-2D
