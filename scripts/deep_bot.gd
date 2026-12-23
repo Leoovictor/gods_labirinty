@@ -14,6 +14,9 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if "--pausetest" in OS.get_cmdline_user_args() and Engine.get_physics_frames() > 100:      # teste visual: abre a pausa
+		if Engine.get_physics_frames() % 8 < 4: Input.action_press("pause")
+		else: Input.action_release("pause")
 	var pl = game.player
 	hold -= delta
 	if hold <= 0.0:

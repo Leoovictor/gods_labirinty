@@ -9,6 +9,7 @@ const NIGHT := Color("#191f42")
 const BRONZE := Color("#a46a36")
 const TURQUOISE := Color("#44e6de")
 const Art = preload("res://scripts/art.gd")
+const Ui = preload("res://scripts/ui.gd")
 ## Molduras geradas com o ChatGPT (art_src/hud). slot = trilho interno [x, y, largura, altura] em pixels da arte.
 const BAR_SLOTS := {
 	"healthbar_zeus": Rect2(53, 16, 235, 19),
@@ -303,18 +304,13 @@ func _build() -> void:
 	interact_label.visible = false
 	add_child(interact_label)
 
-	pause_box = PanelContainer.new()
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(INDIGO, 0.95)
-	psb.border_color = GOLD
-	psb.set_border_width_all(3)
-	psb.set_corner_radius_all(6)
-	psb.set_content_margin_all(26)
-	pause_box.add_theme_stylebox_override("panel", psb)
-	_place(pause_box, 0.5, 0.5, -250, -130, 250, 130)
+	pause_box = Ui.pause_panel()
 	pause_box.visible = false
 	add_child(pause_box)
 	pause_label = _label(20, CREAM, 4)
+	pause_label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	pause_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pause_label.size_flags_vertical = Control.SIZE_FILL
 	pause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pause_box.add_child(pause_label)
 	_update_pause_text()

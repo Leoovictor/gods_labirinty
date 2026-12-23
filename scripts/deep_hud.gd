@@ -118,10 +118,12 @@ func setup(g) -> void:
 	talk.visible = false
 	add_child(talk)
 
-	pause_box = Ui.panel(Color(Ui.NIGHT, 0.95), Ui.GOLD)
-	Ui.place(pause_box, 0.5, 0.5, -270, -130, 270, 130)
+	pause_box = Ui.pause_panel()
 	var pl := Ui.label(20, Ui.CREAM, 4)
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pl.size_flags_vertical = Control.SIZE_FILL
+	pl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	pl.text = "PAUSA\n\nEsc ou Enter · continuar\nM · sair das raízes (o deus continua livre)\n\nWASD andar · Espaço pular · L dash\nJ golpear · Q / E girar a câmera"
 	pause_box.add_child(pl)
 	pause_box.visible = false

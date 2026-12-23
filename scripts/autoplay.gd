@@ -28,6 +28,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _think(delta: float) -> void:
+	if "--pausetest" in OS.get_cmdline_user_args() and Engine.get_physics_frames() > 100:      # teste visual: abre a pausa
+		if Engine.get_physics_frames() % 8 < 4: Input.action_press("pause")
+		else: Input.action_release("pause")
 	if "--debug" in OS.get_cmdline_user_args() and Engine.get_physics_frames() == 30:
 		for row in game.grid:
 			print("G ", row)

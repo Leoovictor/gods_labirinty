@@ -35,6 +35,25 @@ static func panel(bg: Color, border: Color, width := 3) -> PanelContainer:
 	return p
 
 
+## Quadro de pausa com a moldura dourada (arte do ChatGPT, art_src/pausa), no centro da tela. A arte é mostrada em 2x.
+static func pause_panel() -> PanelContainer:
+	var tex: Texture2D = load("res://assets/pause_frame.png")
+	var p := PanelContainer.new()
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.content_margin_left = 44
+	sb.content_margin_right = 44
+	sb.content_margin_top = 76          # abaixo da medalha
+	sb.content_margin_bottom = 40
+	p.add_theme_stylebox_override("panel", sb)
+	p.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.z_index = 50                      # por cima das dicas e avisos
+	var half := tex.get_size()
+	place(p, 0.5, 0.5, -half.x, -half.y, half.x, half.y)
+	return p
+
+
 ## Ancora o controle num ponto (ax, ay de 0 a 1) da tela e define a caixa em pixels a partir dele.
 static func place(c: Control, ax: float, ay: float, l: float, t: float, r: float, b: float) -> void:
 	c.anchor_left = ax
